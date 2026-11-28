@@ -45,7 +45,8 @@ in the report (`docs/rules_engine.md`).
   the template is their median, so ectopic beats are left out. Where rhythm
   labels exist, the stretch never touches a ventricular, paced, noisy or
   unknown rhythm. It stays fixed for the recording (`template_wct`, "dominant"
-  calibration).
+  calibration). With the template update (below, off for now) a second,
+  current template is kept beside it.
 - **Decisions:** every 2.5 s (5 s on the 24 h sets in the experiments), over
   the last 30 s.
 - **Not used:** RhythmNet, the beat model, QRS width (see "Rejected").
@@ -192,8 +193,8 @@ that applies.
 
 | Piece | What it does |
 |---|---|
-| `munji_ai/rules/beat_match.py` | The patient's own beat: learnt at patch-on (the first 10 s at 40 to 100 bpm with one main shape), and how much every beat looks like it. `Template.to_dict` and `from_dict` keep it on the phone; a stored template of another version or fs is refused. Moved unchanged from `experiments/template_wct.py`. |
-| `munji_ai/rules/fast_narrow.py` | `FastNarrowTracker`: push the signal in chunks of any size, get events: `alert`, `report`, and `template` once it is learnt. |
+| `munji_ai/rules/beat_match.py` | The patient's own beat: learnt at patch-on (the first 10 s at 40 to 100 bpm with one main shape), and how much every beat looks like it. `Template.to_dict` and `from_dict` keep it on the phone; a stored template of another version or fs is refused. Moved unchanged from `experiments/template_wct.py`. `TemplateUpdater`: the template update (below). |
+| `munji_ai/rules/fast_narrow.py` | `FastNarrowTracker`: push the signal in chunks of any size, get events: `alert`, `report`, and `template` once it is learnt (with the update on, also each time the current template is made again, with the updater's state). |
 | `DecisionLayer.on_fast_narrow` | Turns the events into the alert `fast_narrow` (warning, "possible SVT") and the report entries (`report()["fast_narrow"]`). |
 
 **What the tracker keeps between windows.** The rate engine reads every 40 s
@@ -211,9 +212,31 @@ and the last 2 minutes of decisions.
 
 **The template** is learnt once per wear and kept on the phone: a restarted
 app must not learn a new one, perhaps during an arrhythmia. A new patch
-learns a new one. Until it exists, nothing is decided. A guarded update
-(slow, regular, clean, close to the old one, never during or right after an
-episode), as ICDs do, is a later improvement that needs multi-day data.
+learns a new one. Until it exists, nothing is decided.
+
+**The template update** (`config.TEMPLATE_UPDATE`, off until the SVT results
+are checked with it). A day into a wear the patch-on template no longer fits
+some patients (Icentia11k: 9 to 12% of normal beats called unlike it).
+`beat_match.TemplateUpdater` keeps the patch-on template and adds a current
+one, re-made the way Medtronic ICDs re-make theirs (US 6,745,068,
+US 7,561,911): from beats over 600 ms apart and within 100 ms of the last
+interval; 1 in 10 checked; made again when over 30 of the last 100 checks do
+not match; never within 5 minutes after 3 beats in a row over 100 bpm;
+never a shape that matches one of the patient's PVCs (0.90). A beat keeps
+the template when it keeps either, and is unlike it only when unlike both;
+each beat is judged by the templates as they stood at its own time. The
+phone stores the updater's state (`TemplateUpdater.to_dict`) from each
+`template` event; a restarted tracker given it back (`updater_state=`)
+goes on where it was, with the guard's time left and no time counted for
+the restart. Measured in `experiments/template_update.py` (28 November
+2026): normal beats called unlike 9.2% to 4.3% (train) and 11.3% to 4.6%
+(val), PVCs 78.8% to 76.7% (val), no template made on VFDB or CUDB. Checked
+in `tests/test_fast_narrow_tracker.py`: the tracker gives the experiment's
+`--template-update` events; a beat that drifted, then an SVT in the new
+shape: no alert without the update, one with it; a VT in a new shape after
+the drift: no alert and no template. Open: a ventricular rhythm under 100
+bpm in a patient with no earlier PVC can become the current template after
+about 15 minutes.
 
 **The decision layer holds** an event, and counts it, while ShockableNet saw
 danger in the last 6 windows (a possible VT is never named SVT), or when the
@@ -246,11 +269,14 @@ port in the app, and the call from the app's pipeline.
 1. The client's physician signs off the thresholds: 180 bpm held 30 s for
    the notification (MCOT is a service protocol, not a society guideline;
    ARIC used over 180 for 60 s), 150 bpm for the alert and the report.
-2. The Dart port and the pipeline call (see "In the app code").
+2. The template update: run the three SVT experiments with
+   `--template-update` and compare with the runs without it; turn
+   `config.TEMPLATE_UPDATE` on only if nothing gets worse.
+3. The Dart port and the pipeline call (see "In the app code").
    `config.FAST_NARROW_LABEL` stays False: it is the rate engine's old
    width label, replaced by the tracker.
-3. The end-to-end test on the test split, once, with all models.
-4. Later: a "palpitations" button in the app (SVT usually comes with
+4. The end-to-end test on the test split, once, with all models.
+5. Later: a "palpitations" button in the app (SVT usually comes with
    palpitations), a note on abrupt start and end in the report entry, the
    age-predicted maximum rate as a report note.
 
@@ -265,6 +291,9 @@ python experiments/fast_narrow_icentia.py --workers 4           # about 80 min
 python experiments/doctor_vt_check.py --plot                    # the 9 unsafe entries of the earlier row
 python tests/test_fast_narrow_tracker.py --records shdbaf:127 ltafdb:42 ltafdb:204   # tracker = experiment
 ```
+
+With the template update: the same three experiments with `--template-update`.
+
 
 ## References
 

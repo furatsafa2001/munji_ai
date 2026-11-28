@@ -2,6 +2,7 @@
 
     from munji_ai.rules.fast_narrow import FastNarrowTracker
     tracker = FastNarrowTracker(template=stored)      # stored: a beat_match.Template, or None at patch-on
+    tracker = FastNarrowTracker(updater_state=state)  # with the template update: its stored state
     for chunk in signal_chunks:                       # model path, millivolts, at fs
         for event in tracker.push(chunk):
             ...   # "alert": notify; "report": the doctor's report; "template": store it
@@ -45,7 +46,16 @@ an alert reaches the patient 2.5 s after the window it belongs to.
              abruptly (9%). When the start was not abrupt, the entry waits
              for the run to end: an entry can come minutes late, and is
              always written with its decision's time.
-    template sent once, when it is learnt, so the app can store it.
+    template sent when it is learnt, so the app can store it; with the
+             template update on, again whenever the current template is
+             made again, with the updater's state ("updater") to store.
+
+The template update (config.TEMPLATE_UPDATE, beat_match.TemplateUpdater):
+the patch-on template is kept and a current one is added and re-made, as
+ICDs do; a beat then keeps "the template" when it keeps either, and is unlike
+it only when unlike both. The stream's beats after the template are handed to
+the updater 10 s at a time. Off until the SVT results are checked with it
+(experiments/fast_narrow_template.py --template-update).
 
 Times are seconds since the first sample pushed (the patch going on). No
 quality gate or lead-off check here: the decision layer owns those.
@@ -176,11 +186,22 @@ class FastNarrowTracker:
     """One patient, one wear. See the module docstring."""
 
     def __init__(self, fs: int = C.TARGET_FS, step: float = C.RULES_STRIDE_SEC,
-                 template: bm.Template | None = None):
+                 template: bm.Template | None = None, update: bool | None = None,
+                 updater_state: dict | None = None):
+        self.update = bool(C.TEMPLATE_UPDATE if update is None else update) or updater_state is not None
+        self.updater = None
+        if updater_state is not None:
+            self.updater = bm.TemplateUpdater.from_dict(updater_state)
+            template = self.updater.template
+        elif template is not None and self.update:
+            self.updater = bm.TemplateUpdater(template)
         if template is not None and int(template.fs) != int(fs):
             raise ValueError(f"template at {template.fs} Hz, signal at {fs} Hz")
         self.fs, self.step = int(fs), float(step)
         self.template = template
+        self._blk: list = []          # (time, beat window) of the 10 s stretch the updater has not seen
+        self._blk_n = None            # that stretch's number
+        self._feed_from = 0.0         # beats from this time on go to the updater (after a template learnt here)
         self.W = int(C.RULES_WINDOW_SEC * fs)
         self.S = int(round(step * fs))
         self.pre, self.L, self.lag = bm.sizes(fs)
@@ -260,7 +281,8 @@ class FastNarrowTracker:
         b = max(hi, self._ts_i0) - self._ts_i0
         return np.array([self._ts[k][1] for k in range(a, b)])
 
-    def _add_stream(self, peaks: np.ndarray, data_end: int) -> None:
+    def _add_stream(self, peaks: np.ndarray, data_end: int) -> list:
+        events = []
         for p in peaks:
             p = int(p)
             dup = self._last_raw is not None and p - self._last_raw <= self._dedup
@@ -285,9 +307,30 @@ class FastNarrowTracker:
                 r.add(i, run_i, drop)
             if self._cal is not None:
                 self._cal.append((t, self._ext(np.array([p]))[0]))
+            elif self.updater is not None and t >= self._feed_from:
+                events += self._to_updater(t, self._ext(np.array([p]))[0])
         while len(self._ts) > KEEP_BEATS and self._ts[-1][1] - self._ts[0][1] > KEEP_SEC:
             self._ts.popleft()
             self._ts_i0 += 1
+        return events
+
+    def _to_updater(self, t: float, w: np.ndarray) -> list:
+        """Collect the stream's beats by 10 s stretch; hand a stretch to the
+        updater once a beat from a later one arrives."""
+        n = int(t // bm.CAL_SEC)
+        out = []
+        if self._blk and n != self._blk_n:
+            k = len(self.updater.log)
+            self.updater.block(np.array([b[0] for b in self._blk]), np.stack([b[1] for b in self._blk]),
+                               self._blk_n * bm.CAL_SEC, (self._blk_n + 1) * bm.CAL_SEC)
+            self._blk = []
+            self.updater.forget_before(t - KEEP_SEC)
+            if len(self.updater.log) > k:
+                out.append(Event("template", self.updater.log[-1][0],
+                                 {"template": self.template, "updater": self.updater.to_dict(), "renewed": True}))
+        self._blk_n = n
+        self._blk.append((t, w))
+        return out
 
     def _learn(self, final: bool = False) -> list:
         """Judge every 10 s stretch the stream has finished; the first that
@@ -308,8 +351,16 @@ class FastNarrowTracker:
             if w is not None:
                 self.template = bm.Template(waveform=np.asarray(w, float), fs=self.fs,
                                             start=m * bm.CAL_SEC, end=(m + 1) * bm.CAL_SEC)
+                rest = [c for c in self._cal if c[0] >= self.template.end]
                 self._cal = None
-                return [Event("template", self.template.end, {"template": self.template})]
+                info = {"template": self.template}
+                if self.update:
+                    self.updater = bm.TemplateUpdater(self.template)
+                    self._feed_from = self.template.end
+                    for t_c, w_c in rest:              # beats already in the stream after it
+                        self._to_updater(t_c, w_c)
+                    info["updater"] = self.updater.to_dict()
+                return [Event("template", self.template.end, info)]
             self._cal = self._cal[j:]
         return []
 
@@ -320,7 +371,10 @@ class FastNarrowTracker:
             return np.full(n, NAN), np.full(n, NAN)
         new = [int(p) for p in peaks if int(p) not in self._corr]
         if new:
-            sh, sz = bm.match(self._ext(np.array(new)), self.template, self.fs)
+            if self.updater is not None:
+                sh, sz = self.updater.match_at(self._ext(np.array(new)), np.array(new) / self.fs)
+            else:
+                sh, sz = bm.match(self._ext(np.array(new)), self.template, self.fs)
             self._corr.update({p: (a, b) for p, a, b in zip(new, sh, sz)})
         pairs = [self._corr[int(p)] for p in peaks]
         return np.array([a for a, _ in pairs]), np.array([b for _, b in pairs])
@@ -331,7 +385,7 @@ class FastNarrowTracker:
         out = []
         new = peaks if self._first_window else peaks[peaks >= end - self.S]
         self._first_window = False
-        self._add_stream(new, data_end)
+        out += self._add_stream(new, data_end)
         out += self._learn()
         out += self._resolve_ends()
 

@@ -77,18 +77,19 @@ def beats_near(rec, t: float) -> str:
     return ", ".join(f"{a} {b}" for a, b in sorted(zip(k, v), key=lambda kv: -kv[1])) or "none"
 
 
-def run_one(name: str, raw: Path) -> dict:
+def run_one(name: str, raw: Path, update: bool = False) -> dict:
     from munji_ai.data.loader import load_record
     rec = load_record(DS, name, raw)
-    r = G.process(rec, False, STEP)
+    r = G.process(rec, False, STEP, update=update)
     labels = {n: [float(a) for a in r["alerts"][n]] for n in ROWS}
     det = {a: {**r["detail_rows"][PRIMARY][a], "kind": G.classify(a, r["ivs"]), "near": beats_near(rec, a)}
            for a in labels[PRIMARY]}
-    return {"name": r["name"], "patient": r["patient"], "hours": r["hours"], "labels": labels, "detail": det}
+    return {"name": r["name"], "patient": r["patient"], "hours": r["hours"], "labels": labels, "detail": det,
+            "renewed": r["renewed"]}
 
 
 def _work(job) -> dict:
-    name, raw = job
+    name, raw, update = job
     t1 = time.time()
     try:
         import torch
@@ -96,7 +97,7 @@ def _work(job) -> dict:
     except Exception:                                # noqa: BLE001  torch is optional here
         pass
     try:
-        r = run_one(name, Path(raw))
+        r = run_one(name, Path(raw), update)
     except Exception as e:                           # noqa: BLE001  one bad record must not end the run
         return {"name": name, "error": f"{type(e).__name__}: {e}"}
     r["secs"] = time.time() - t1
@@ -220,6 +221,8 @@ def main(argv=None) -> int:
     ap.add_argument("--svt-runs", type=Path, default=C.CACHE_DIR / "svt_runs.npz")
     ap.add_argument("--max-patients", type=int, default=0, help="0 = all (sorted order)")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--template-update", action="store_true",
+                    help="with the template update on (beat_match.TemplateUpdater), as the app would run it")
     a = ap.parse_args(argv)
     from munji_ai.data import registry
     from munji_ai.data.loader import _patient_id, list_records
@@ -238,8 +241,9 @@ def main(argv=None) -> int:
         if a.max_patients and pid not in kept and len(kept) >= a.max_patients:
             continue
         kept.add(pid)
-        jobs.append((n, str(a.raw)))
-    print(f"{len(jobs):,} recordings from {len(kept):,} patients (test split skipped), {a.workers} at a time", flush=True)
+        jobs.append((n, str(a.raw), a.template_update))
+    print(f"{len(jobs):,} recordings from {len(kept):,} patients (test split skipped), {a.workers} at a time, "
+          f"template update {'ON' if a.template_update else 'off'}", flush=True)
     t0 = time.time()
     results = []
     if a.workers <= 1:

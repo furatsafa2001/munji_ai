@@ -194,9 +194,9 @@ def beats_near(rec, t: float) -> str:
     return ", ".join(f"{a} {b}" for a, b in sorted(zip(k, v), key=lambda kv: -kv[1])) or "none"
 
 
-def run_one(path: Path, kind: str) -> dict:
+def run_one(path: Path, kind: str, update: bool = False) -> dict:
     rec = read_stdb(path) if kind == "stdb" else read_gudb(path)
-    r = G.process(rec, negative=False, step=G.POS_STEP)
+    r = G.process(rec, negative=False, step=G.POS_STEP, update=update)
     pr = profile(rec)
     labels = {n: [float(a) for a in r["alerts"][n]] for n in ROWS}
     near = {a: beats_near(rec, a) for n in ROWS for a in labels[n]} if kind == "stdb" else {}
@@ -257,6 +257,8 @@ def main(argv=None) -> int:
     ap.add_argument("--gudb", type=Path, default=Path("data/gudb"))
     ap.add_argument("--sets", nargs="*", default=["stdb", "gudb"])
     ap.add_argument("--download", action="store_true", help="fetch STDB and GUDB first (about 600 MB)")
+    ap.add_argument("--template-update", action="store_true",
+                    help="with the template update on (beat_match.TemplateUpdater), as the app would run it")
     a = ap.parse_args(argv)
     t0 = time.time()
     if a.download:
@@ -272,7 +274,7 @@ def main(argv=None) -> int:
     results = []
     for k, (p, kind) in enumerate(jobs, 1):
         try:
-            results.append(run_one(p, kind))
+            results.append(run_one(p, kind, a.template_update))
         except Exception as e:                                   # one bad file must not stop the run
             print(f"  skipped {kind} {p}: {type(e).__name__}: {e}")
         if k % 20 == 0 or k == len(jobs):

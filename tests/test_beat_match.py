@@ -4,7 +4,8 @@ Every SVT result came from template_wct, so the move must change nothing: the
 same constants, beat windows, patch-on template, shape and size of every beat,
 and alike and unlike. Checked on synthetic records (no PhysioNet), on random
 beats, and, when they are on disk, on real CUDB and VFDB records. Plus the
-stored form the phone keeps.
+stored form the phone keeps, and the template update (TemplateUpdater,
+match_either) and its stored state.
 
     python tests/test_beat_match.py
 """
@@ -197,6 +198,61 @@ def main() -> int:
         check("a template at another fs is refused by match", False)
     except ValueError:
         check("a template at another fs is refused by match", True)
+
+    print("keeping it up to date")
+    x, times, kinds = ecg([(75, 60, 0.0, 1.0), (75, 120, 0.35, 1.0)], seed=8)
+    b, tpl = compare(record(x, times, kinds, [(0, "(N")], "907"), bm_step(), "update")
+    near = np.abs(b["pos"][:, None] / FS - np.asarray(times)[None, :]).argmin(1)
+    wide = np.asarray(kinds)[near] != "N"
+    _, L, lag = bm.sizes(FS)
+    tw = bm.dominant_template(b["ext"][wide], L, lag)
+    tplw = bm.Template(np.asarray(tw, float), FS, 0.0, 0.0)
+    one, both = bm.match(b["ext"], tpl, FS), bm.match_either(b["ext"], [tpl, tplw], FS)
+    check("match_either with one template is match", all(same(u, v) for u, v in zip(bm.match_either(b["ext"], [tpl], FS), one)))
+    al1, al2 = bm.alike(*one), bm.alike(*both)
+    un1, un2 = bm.unlike(*one), bm.unlike(*both)
+    unw = bm.unlike(*bm.match(b["ext"], tplw, FS))
+    alw = bm.alike(*bm.match(b["ext"], tplw, FS))
+    check("match_either: alike when alike either, unlike only when unlike both",
+          np.array_equal(al2, al1 | alw) and np.array_equal(un2, un1 & unw), f"{al2.sum()} alike, {un2.sum()} unlike")
+    check("the wide beats: not alike the patient's beat, alike the second template", not al1[wide].any()
+          and al2[wide].mean() > 0.9, f"{al1[wide].mean():.2f}, {al2[wide].mean():.2f}")
+    neg = bm.Template(-np.asarray(tpl.waveform, float), FS, 0.0, 0.0)
+    unn = bm.unlike(*bm.match(b["ext"], neg, FS))
+    mix = bm.match_either(b["ext"], [neg, tplw], FS)
+    check("a normal beat unlike one template and not unlike the other is not unlike",
+          unn[~wide].all() and not bm.unlike(*mix)[~wide].any() and np.array_equal(bm.unlike(*mix), unn & unw),
+          f"{unn[~wide].mean():.2f}, {bm.unlike(*mix)[~wide].mean():.2f}")
+    u = bm.TemplateUpdater(tpl)
+    t = b["pos"] / FS
+    check("an updater not yet updated matches as the patch-on template",
+          all(same(v, w) for v, w in zip(u.match_at(b["ext"], t), one)) and all(same(v, w) for v, w in zip(u.match(b["ext"]), one)))
+    u.current = tplw.waveform.copy()
+    u.history.append((90.0, u.current.copy()))
+    sh, sz = u.match_at(b["ext"], t)
+    early = t < 90.0
+    check("match_at: each beat against the current template as it stood at its time",
+          same(sh[early], one[0][early]) and same(sh[~early], both[0][~early]) and same(sz[~early], both[1][~early]))
+    u.forget_before(120.0)
+    check("forget_before keeps what later beats need", len(u.history) == 1 and same(u.history[0][1], tplw.waveform)
+          and same(u.match_at(b["ext"][~early], t[~early])[0], both[0][~early]))
+    u.monitor.extend([True, False, True])
+    u.n_checked, u.last_fast, u.t_seen = 31, 100.0, 250.0
+    u.ectopic.append(b["ext"][wide][0])
+    d = json.loads(json.dumps(u.to_dict()))
+    back = bm.TemplateUpdater.from_dict(d)
+    check("the updater's state is JSON and comes back the same", same(back.current, u.current)
+          and same(back.template.waveform, tpl.waveform) and list(back.monitor) == list(u.monitor)
+          and back.n_checked == 31 and len(back.ectopic) == 1 and same(back.ectopic[0], u.ectopic[0])
+          and all(same(v, w) for v, w in zip(back.match(b["ext"]), u.match(b["ext"]))))
+    check("the guard comes back as the time it had left (150 s), on the new clock",
+          d["guard_left"] == 150.0 and back.last_fast == 150.0 - bm.UPD_GUARD_SEC, f"{d['guard_left']}, {back.last_fast}")
+    for bad, why in (({**d, "version": 99}, "another version"), ({**d, "current": d["current"][:-1]}, "a short current")):
+        try:
+            bm.TemplateUpdater.from_dict(bad)
+            check(f"updater state refused: {why}", False)
+        except ValueError:
+            check(f"updater state refused: {why}", True)
 
     print("real records (when on disk)")
     from munji_ai.data.loader import load_record

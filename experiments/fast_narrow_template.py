@@ -191,6 +191,14 @@ for all 98 annotated, about 7 GB), so its false labels per 24 h come from
 those records only. The VT check sees only the beats the detector finds: VT
 beats it misses cannot block a label.
 
+--template-update runs it all with the template update on
+(config.TEMPLATE_UPDATE, beat_match.TemplateUpdater) as FastNarrowTracker
+runs it: the stream's beats after the patch-on template go to the updater 10 s
+at a time, and every beat is matched against the patch-on template and the
+current one as it stood at the beat's time. Without it: the patch-on template
+alone, as the app runs today. fast_narrow_icentia.py and fast_narrow_exercise.py
+take the same option.
+
 Reads only.
 """
 
@@ -211,6 +219,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from munji_ai import config as C  # noqa: E402
+from munji_ai.rules import beat_match as bm  # noqa: E402
 from munji_ai.data.windows import _episode_bpm  # noqa: E402
 from munji_ai.rules.rate_engine import _trimmed_mean  # noqa: E402
 
@@ -874,12 +883,38 @@ def classify_span(s: float, e: float, ivs, at: float) -> str:
 
 
 # ------------------------------------------------------------------ record
-def process(rec, negative: bool, step: float, af=None, af_fire=None) -> dict:
+def updated_corr(b: dict, every: int = bm.UPD_CHECK_EVERY) -> tuple:
+    """beats_and_template's corr with the template update on, as
+    FastNarrowTracker runs it: the stream's beats from the patch-on template's
+    end go to beat_match.TemplateUpdater by 10 s stretch, then every beat is
+    matched against both templates as they stood at its time. (corr, the
+    updater); the updater is None without a template."""
+    first = b["first"]
+    if first is None:
+        return b["corr"], None
+    fs, pos, ext, si, ts = b["fs"], b["pos"], b["ext"], b["si"], b["ts"]
+    up = bm.TemplateUpdater(bm.Template(np.asarray(first[2], float), fs, float(first[0]), float(first[1])), every)
+    keep = np.flatnonzero(ts >= first[1])
+    n = (ts[keep] // bm.CAL_SEC).astype(int)
+    for g in np.split(np.arange(len(keep)), np.flatnonzero(np.diff(n)) + 1):
+        if len(g):
+            k = keep[g]
+            up.block(ts[k], ext[si[k]], n[g[0]] * bm.CAL_SEC, (n[g[0]] + 1) * bm.CAL_SEC)
+    corr = dict(b["corr"])
+    corr["shape"], corr["size"] = up.match_at(ext, pos / fs)
+    return corr, up
+
+
+def process(rec, negative: bool, step: float, af=None, af_fire=None, update: bool = False) -> dict:
     """The label and the report for one record. af: af_block's output for the
     analysed span, or None when no RhythmNet was run (the AF check then never
     blocks, and af_checked is False). af_fire: af_alert_times for the same
-    span, or None (the AF/AFL alert column is then not known)."""
+    span, or None (the AF/AFL alert column is then not known). update: with
+    the template update (updated_corr)."""
     b = T.beats_and_template(rec, step, annotated_span=negative)
+    up = None
+    if update:
+        b["corr"], up = updated_corr(b)
     x, fs, ivs = b["x"], b["fs"], b["ivs"]
     ends, wbeats, pos, si, ts, first, corr = (b[k] for k in ("ends", "wbeats", "pos", "si", "ts", "first", "corr"))
     dec = decisions(ends, wbeats, pos, corr, fs, ts)
@@ -953,7 +988,8 @@ def process(rec, negative: bool, step: float, af=None, af_fire=None) -> dict:
     return {"dataset": rec.dataset, "name": rec.name, "patient": rec.patient, "hours": len(x) / fs / 3600.0,
             "n_beats": int(len(ts)), "ivs": ivs, "first": first[1] if first else None, "af_checked": af is not None,
             "alerts": alerts, "report": reports[REPORT], "report_lz": reports[REPORT_LZ], "lz_at": lz_at,
-            "detail": detail, "detail_rows": detail_rows, "episodes": episodes}
+            "detail": detail, "detail_rows": detail_rows, "episodes": episodes,
+            "renewed": len(up.log) if up is not None else 0, "refused": up.refused if up is not None else 0}
 
 
 _MODELS: dict = {}
@@ -961,7 +997,7 @@ _MODELS: dict = {}
 
 def _work(job) -> dict:
     """One record, in a worker process: read it, run RhythmNet, then the rule."""
-    ds, name, raw, step, rhythm, device = job
+    ds, name, raw, step, rhythm, device, update = job
     t1 = time.time()
     try:
         import torch
@@ -977,7 +1013,7 @@ def _work(job) -> dict:
             p = af_eval.window_scores(_MODELS[rhythm], rec.signal, torch.device(device))
             af = af_block(p, offset_s=lo / rec.fs)
             af_fire = af_alert_times(p, offset_s=lo / rec.fs)
-        r = process(rec, ds in SPAN_SETS, step, af, af_fire)
+        r = process(rec, ds in SPAN_SETS, step, af, af_fire, update)
     except Exception as e:                           # noqa: BLE001  one bad record must not end the run
         return {"dataset": ds, "name": Path(name).stem, "error": f"{type(e).__name__}: {e}"}
     r["secs"] = time.time() - t1
@@ -1339,6 +1375,8 @@ def main(argv=None) -> int:
     ap.add_argument("--max-records", type=int, default=0, help="per set (0 = all)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--device", default="cpu")
+    ap.add_argument("--template-update", action="store_true",
+                    help="with the template update on (beat_match.TemplateUpdater), as the app would run it")
     a = ap.parse_args(argv)
 
     if a.download_shdbaf:
@@ -1363,7 +1401,7 @@ def main(argv=None) -> int:
             recs = shdb_records(a.shdbaf)[: a.max_records or None]
             if not recs:
                 print(f"shdbaf: no annotated records under {a.shdbaf} (--download-shdbaf fetches them)")
-            jobs += [(ds, str(p), a.raw, step, final, a.device) for p in recs]
+            jobs += [(ds, str(p), a.raw, step, final, a.device, a.template_update) for p in recs]
             continue
         for name in eligible(ds, a.raw, a.max_records):
             model = final
@@ -1373,13 +1411,14 @@ def main(argv=None) -> int:
                 elif assign(_patient_id(get(ds), name)) != "val" or final is None:
                     skipped[ds] += 1
                     continue
-            jobs.append((ds, name, a.raw, step, model, a.device))
+            jobs.append((ds, name, a.raw, step, model, a.device, a.template_update))
     for ds, n in skipped.items():
         print(f"{ds}: {n} records skipped (RhythmNet trained on them and no out-of-fold model)")
     if not jobs:
         print("no records")
         return 1
-    print(f"{len(jobs)} records, {a.workers} at a time")
+    print(f"{len(jobs)} records, {a.workers} at a time, template update "
+          + ("ON" if a.template_update else "off (the patch-on template only)"))
     t0, results, failed = time.time(), [], []
 
     def done(r):
@@ -1390,6 +1429,7 @@ def main(argv=None) -> int:
         results.append(r)
         print(f"  {r['dataset']} {r['name']}: {r['hours']:.1f} h, "
               + (f"template at {T._mmss(r['first'])}" if r["first"] is not None else "no template")
+              + (f", {r['renewed']} templates made ({r['refused']} refused)" if a.template_update else "")
               + f", {len(r['alerts'][FINAL_ALERT])} labels, {len(r['report'])} report episodes, {r['secs']:.0f} s",
               flush=True)
 

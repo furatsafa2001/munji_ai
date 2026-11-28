@@ -155,6 +155,13 @@ ECTOPY_PATTERN_MIN_CYCLES = 3
 # over the jitter of a mask centre between windows.
 BEAT_DEDUP_SEC = 0.15
 
+# Keep the patient's template up to date (rules/beat_match.TemplateUpdater):
+# a second, current template re-made as ICDs re-make theirs. Measured in
+# experiments/template_update.py (normal beats called unlike 9-11% -> 4-5%,
+# no template learnt from VT). Off in the SVT tracker until the SVT results
+# are checked with it (experiments/fast_narrow_template.py --template-update).
+TEMPLATE_UPDATE = False
+
 # ECG saved around an emergency alert (VF/VT, asystole, sustained VT) and the
 # SVT alert (fast_narrow): the decision layer asks, the app saves. Team decision
 # to auto-save a short strip around these events so the doctor sees what

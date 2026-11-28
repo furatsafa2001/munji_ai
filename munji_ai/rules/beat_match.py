@@ -51,11 +51,36 @@ A beat with no template is neither (NaN).
 
 These are measurement constants, chosen in experiments/template_wct.py, not
 clinical thresholds.
+
+Keeping it up to date (TemplateUpdater)
+---------------------------------------
+A day into a wear the patch-on template no longer fits some patients: on
+Icentia11k the rule called 9 to 12% of normal beats unlike it, up to 77% for
+one patient. TemplateUpdater keeps the patch-on template and adds a current
+one, re-made the way Medtronic ICDs re-make theirs (US 6,745,068, US 7,561,911):
+- a beat is used only when its own interval is over 600 ms and within 100 ms
+  of the last (not under 40 bpm);
+- 1 such beat in 10 is checked against the current template; when over 30 of
+  the last 100 checks do not match (alike), the current template is made
+  again from such beats of a 10 s stretch (dominant_template);
+- never within 5 minutes after 3 or more consecutive beats over 100 bpm (the
+  VT definition), whatever they looked like;
+- never a shape that matches (0.90) one of the patient's PVCs: a beat unlike
+  both templates, premature (under 85% of the interval before) and followed
+  by a pause (over 115%).
+A beat is unlike only when unlike both templates, alike when alike either
+(match_either). Measured in experiments/template_update.py (28 November
+2026): normal beats called unlike 9.2% -> 4.3% (train), 11.3% -> 4.6% (val);
+PVCs called unlike 78.8% -> 76.7% (val); on VFDB and CUDB no template made, VT
+beats unlike unchanged (75.1%). Open: a ventricular rhythm under 100 bpm in a
+patient with no earlier PVC passes every guard after about 15 minutes.
 """
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
+from math import inf
 
 import numpy as np
 
@@ -237,3 +262,191 @@ def unlike(shape: np.ndarray, size: np.ndarray, c: float = UNLIKE_C) -> np.ndarr
     twice). No template (NaN): never unlike."""
     with np.errstate(invalid="ignore"):
         return (shape < c) | (size < 1.0 / SIZE_FACTOR) | (size > SIZE_FACTOR)
+
+
+# ---------------------------------------------------------------- keeping it up to date
+UPD_VERSION = 1
+UPD_CHECK_EVERY = 10           # 1 usable beat in 10 is checked
+UPD_MONITOR_N = 100            # the last 100 checks ...
+UPD_MONITOR_BAD = 30           # ... more than 30 not alike: make it again (Medtronic)
+UPD_GUARD_SEC = 300.0          # no learning this long after a fast run
+UPD_FAST_RR = 0.60             # an interval under 600 ms: over 100 bpm
+UPD_FAST_RUN = 3               # 3 consecutive beats over 100: the VT definition
+UPD_SLOW_RR = 60.0 / CAL_BPM[0]
+UPD_STEADY_RR = 0.10           # within 100 ms of the last interval (Medtronic)
+UPD_PREMATURE = 0.85           # a PVC: premature ...
+UPD_PAUSE = 1.15               # ... then a pause
+UPD_ECTOPIC_MATCH = 0.90
+UPD_ECTOPIC_KEEP = 20
+
+
+def _rank(shape: np.ndarray, size: np.ndarray) -> np.ndarray:
+    """2 alike, 1 neither, 0 unlike."""
+    return np.where(alike(shape, size), 2, np.where(unlike(shape, size), 0, 1))
+
+
+def match_either(ext: np.ndarray, templates: list, fs: int) -> tuple:
+    """(shape, size) of every beat against the template it fits best (a
+    Template or a waveform each): alike when alike any, unlike only when
+    unlike all."""
+    best = None
+    for tp in templates:
+        tpl = tp if isinstance(tp, Template) else Template(np.asarray(tp, float), int(fs), 0.0, 0.0)
+        sh, sz = match(ext, tpl, fs)
+        if best is None:
+            best = (sh, sz)
+            continue
+        r_new, r_old = _rank(sh, sz), _rank(*best)
+        take = (r_new > r_old) | ((r_new == r_old) & (np.nan_to_num(sh, nan=-2) > np.nan_to_num(best[0], nan=-2)))
+        best = (np.where(take, sh, best[0]), np.where(take, sz, best[1]))
+    n = len(ext)
+    return best if best is not None else (np.full(n, np.nan), np.full(n, np.nan))
+
+
+def _corr0(a: np.ndarray, b: np.ndarray) -> float:
+    a, b = _z(np.asarray(a, float)[None])[0], _z(np.asarray(b, float)[None])[0]
+    return float(a @ b)
+
+
+class TemplateUpdater:
+    """The patch-on template and a current one, kept up to date (module
+    docstring). Feed it the beats of each 10 s stretch, in time order, with
+    block(); ask match() for every beat's verdict against both."""
+
+    def __init__(self, template: Template, check_every: int = UPD_CHECK_EVERY):
+        self.template = template
+        self.fs = int(template.fs)
+        _, self.L, self.lag = sizes(self.fs)
+        self.current = np.asarray(template.waveform, float).copy()
+        self.every = int(check_every)
+        self.monitor: deque = deque(maxlen=UPD_MONITOR_N)
+        self.n_checked = 0
+        self.last_fast = -inf
+        self.ectopic: deque = deque(maxlen=UPD_ECTOPIC_KEEP)
+        self.log: list = []               # (t_end, t_start, correlation with the patch-on template, bpm)
+        self.refused = 0
+        self.history: list = [(-inf, self.current.copy())]   # (from t, current waveform)
+        self.t_seen = -inf                # the newest beat handed in
+        self.new_stream()
+
+    def new_stream(self) -> None:
+        """A gap in the signal: intervals do not run across it."""
+        self.prev_t = None
+        self.prev_rr = None
+        self.fast_run = 0
+
+    def match(self, ext: np.ndarray) -> tuple:
+        """Against the patch-on and the current template as they stand now."""
+        return match_either(ext, [self.template, self.current], self.fs)
+
+    def match_at(self, ext: np.ndarray, t: np.ndarray) -> tuple:
+        """Each beat against the patch-on template and the current one as it
+        stood at the beat's time t: a beat's verdict does not depend on when
+        it is asked for."""
+        t = np.asarray(t, float)
+        n = len(t)
+        sh, sz = np.full(n, np.nan), np.full(n, np.nan)
+        if n == 0:
+            return sh, sz
+        k = np.searchsorted(np.array([h[0] for h in self.history]), t, side="right") - 1
+        for j in np.unique(k):
+            g = np.flatnonzero(k == j)
+            if j == 0 and np.array_equal(self.history[0][1], self.template.waveform):
+                sh[g], sz[g] = match(ext[g], self.template, self.fs)
+            else:
+                sh[g], sz[g] = match_either(ext[g], [self.template, self.history[max(j, 0)][1]], self.fs)
+        return sh, sz
+
+    def current_at(self, t: float) -> np.ndarray:
+        """The current template as it stood at time t."""
+        w = self.history[0][1]
+        for t0, wave in self.history:
+            if t0 <= t:
+                w = wave
+        return w
+
+    def forget_before(self, t: float) -> None:
+        """Keep only what match_at needs for beats from time t on."""
+        k = max(i for i, h in enumerate(self.history) if h[0] <= t) if self.history[0][0] <= t else 0
+        if k:
+            self.history = [(-inf, self.history[k][1])] + self.history[k + 1:]
+
+    def block(self, t: np.ndarray, ext: np.ndarray, t0: float, t1: float) -> tuple:
+        """One stretch's beats (times t in s, windows ext), with the
+        stretch's start and end: verdicts with the templates as they stood
+        (unlike both, alike either); then the templates are updated."""
+        t = np.asarray(t, float)
+        n = len(t)
+        if n == 0:
+            return np.zeros(0, bool), np.zeros(0, bool)
+        sh, sz = self.match(ext)
+        unlike_all, alike_any = unlike(sh, sz), alike(sh, sz)
+        sc, zc = match(ext, Template(self.current, self.fs, 0.0, 0.0), self.fs)
+        alc = alike(sc, zc)
+        rr_prev = np.diff(np.r_[t[0] if self.prev_t is None else self.prev_t, t])
+        if self.prev_t is None:
+            rr_prev[0] = np.nan
+        before = np.r_[np.nan if self.prev_rr is None else self.prev_rr, rr_prev[:-1]]
+        rr_next = np.r_[np.diff(t), np.nan]
+        for r in rr_prev:
+            self.fast_run = self.fast_run + 1 if r < UPD_FAST_RR else 0
+            if self.fast_run >= UPD_FAST_RUN:
+                self.last_fast = t1
+        with np.errstate(invalid="ignore"):
+            pvc_timing = (rr_prev < UPD_PREMATURE * before) & (rr_next > UPD_PAUSE * before)
+            usable = (rr_prev > UPD_FAST_RR) & (rr_prev < UPD_SLOW_RR) & (np.abs(rr_prev - before) < UPD_STEADY_RR)
+        for k in np.flatnonzero(pvc_timing & unlike_all):
+            self.ectopic.append(np.asarray(ext[k], float).copy())
+        self.prev_t = float(t[-1])
+        self.t_seen = max(self.t_seen, self.prev_t)
+        if np.isfinite(rr_prev[-1]):
+            self.prev_rr = float(rr_prev[-1])
+        for a in alc[usable]:
+            if self.n_checked % self.every == 0:
+                self.monitor.append(bool(a))
+            self.n_checked += 1
+        bad = len(self.monitor) - sum(self.monitor)
+        if (len(self.monitor) == UPD_MONITOR_N and bad > UPD_MONITOR_BAD and t0 - self.last_fast >= UPD_GUARD_SEC
+                and int(usable.sum()) >= CAL_MIN_BEATS):
+            cand = dominant_template(np.asarray(ext)[usable], self.L, self.lag)
+            if cand is not None:
+                if self.ectopic and float(best_corr(np.stack(self.ectopic), cand).max()) >= UPD_ECTOPIC_MATCH:
+                    self.refused += 1
+                else:
+                    self.current = np.asarray(cand, float)
+                    self.monitor.clear()
+                    self.history.append((float(t1), self.current.copy()))
+                    self.log.append((float(t1), float(t0), _corr0(self.current, self.template.waveform),
+                                     60.0 / float(np.median(rr_prev[usable]))))
+        return unlike_all, alike_any
+
+    def to_dict(self) -> dict:
+        """What the phone keeps, so a restarted app goes on where it was.
+        Times are not kept (a restarted tracker starts its clock again): the
+        guard is kept as the seconds of it left at the newest beat, and a
+        restart does not count as time passed."""
+        left = 0.0 if self.last_fast == -inf else max(0.0, self.last_fast + UPD_GUARD_SEC - self.t_seen)
+        return {"version": UPD_VERSION, "template": self.template.to_dict(), "every": self.every,
+                "current": [float(v) for v in self.current], "monitor": [bool(v) for v in self.monitor],
+                "n_checked": int(self.n_checked), "guard_left": float(left),
+                "ectopic": [[float(v) for v in e] for e in self.ectopic]}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "TemplateUpdater":
+        if d.get("version") != UPD_VERSION:
+            raise ValueError(f"updater version {d.get('version')}, expected {UPD_VERSION}")
+        u = cls(Template.from_dict(d["template"]), int(d["every"]))
+        cur = np.asarray(d["current"], float)
+        if cur.size != u.L or not np.all(np.isfinite(cur)):
+            raise ValueError("stored current template does not fit")
+        u.current = cur
+        u.history = [(-inf, cur.copy())]
+        u.monitor.extend(bool(v) for v in d["monitor"])
+        u.n_checked = int(d["n_checked"])
+        left = float(d["guard_left"])
+        u.last_fast = -inf if left <= 0 else left - UPD_GUARD_SEC     # the new clock starts at 0
+        for e in d["ectopic"]:
+            e = np.asarray(e, float)
+            if e.size == u.L + 2 * u.lag:
+                u.ectopic.append(e)
+        return u
