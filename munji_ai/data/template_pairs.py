@@ -3,6 +3,7 @@
     python -m munji_ai.data.template_pairs                   # Icentia11k, train and val patients
     python -m munji_ai.data.template_pairs --patients 50     # a quick look: 50 patients per split
     python -m munji_ai.data.template_pairs --workers 4
+    python -m munji_ai.data.template_pairs --workers 4 --caps V=600 N=600 S=200   # more beats per patient
 
 Why
 ---
@@ -186,12 +187,20 @@ def blocked_spans(rec, fs: int, until: float) -> list:
 
 def make_template(rec, fs: int):
     """(Template, wide template) from the patch-on record, or (None, None)."""
-    x = np.asarray(rec.signal, float)
-    peaks = detect_all(x, fs, end=TEMPLATE_SEARCH_SEC * fs)
+    return templates_from_signal(np.asarray(rec.signal, float), fs,
+                                 blocked_spans(rec, fs, TEMPLATE_SEARCH_SEC), TEMPLATE_SEARCH_SEC)
+
+
+def templates_from_signal(x: np.ndarray, fs: int, blocked: list = (), search_sec: float | None = None):
+    """(Template, wide template) from a signal, as the app makes them at
+    patch-on: the first qualifying 10 s stretch within search_sec, outside
+    the blocked (start, end) spans in seconds; or (None, None)."""
+    x = np.asarray(x, float)
+    peaks = detect_all(x, fs, end=None if search_sec is None else search_sec * fs)
     p, ext = bm.beat_windows(x, peaks, fs)
     if len(p) < bm.CAL_MIN_BEATS:
         return None, None
-    tpl = bm.first_template(p / fs, ext, fs, blocked=blocked_spans(rec, fs, TEMPLATE_SEARCH_SEC))
+    tpl = bm.first_template(p / fs, ext, fs, blocked=list(blocked))
     if tpl is None:
         return None, None
     t = p / fs
@@ -339,11 +348,12 @@ def plan(datasets=DATASETS, root: Path = C.RAW_DIR, names_of=list_records) -> di
 
 
 def _job(args) -> dict:
-    key, pid, names, root, seed = args
+    key, pid, names, root, seed, *rest = args
+    caps = rest[0] if rest else CAPS
     rng = np.random.default_rng(seed)
     first = load_record(key, names[0], root)
     later = [load_record(key, n, root) for n in later_records(names)]
-    res = patient_pairs(first, later, first.fs, rng)
+    res = patient_pairs(first, later, first.fs, rng, caps)
     res.update(dataset=key, patient=pid)
     return res
 
@@ -433,10 +443,10 @@ def summary(split: str, results: list, arr: dict) -> dict:
     return s
 
 
-def build(jobs_by_split: dict, out_dir: Path, workers: int = 1, run=_job) -> dict:
+def build(jobs_by_split: dict, out_dir: Path, workers: int = 1, run=_job, caps: dict = CAPS) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     info = {"version": VERSION, "settings": {
-        "caps": CAPS, "fast_bpm": FAST_BPM, "context_sec": CONTEXT_SEC, "match_sec": MATCH_SEC,
+        "caps": caps, "fast_bpm": FAST_BPM, "context_sec": CONTEXT_SEC, "match_sec": MATCH_SEC,
         "detect_win_sec": DETECT_WIN_SEC, "template_search_sec": TEMPLATE_SEARCH_SEC,
         "later_records": LATER_RECORDS, "wide_pre_sec": WIDE_PRE_SEC, "wide_post_sec": WIDE_POST_SEC,
         "lag_sec": bm.LAG_SEC}, "splits": {}}
@@ -472,7 +482,17 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=C.CACHE_DIR)
     ap.add_argument("--patients", type=int, default=None, help="at most this many patients per split")
     ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--caps", nargs="*", default=None, metavar="CLS=N",
+                    help=f"beats per patient and class (default {' '.join(f'{k}={v}' for k, v in CAPS.items())})")
     a = ap.parse_args(argv)
+    caps = dict(CAPS)
+    for item in a.caps or []:
+        k, _, v = item.partition("=")
+        if k not in CAPS or not v.isdigit():
+            print(f"--caps: expected CLS=N with CLS in {', '.join(CAPS)}, got {item!r}")
+            return 2
+        caps[k] = int(v)
+    print("caps per patient: " + ", ".join(f"{k} {v}" for k, v in caps.items()))
 
     groups = plan(a.datasets, a.raw)
     if not groups:
@@ -482,9 +502,9 @@ def main(argv=None) -> int:
     for split, items in groups.items():
         if a.patients:
             items = items[:a.patients]
-        jobs[split] = [(k, pid, names, a.raw, _seed(pid)) for k, pid, names in items]
+        jobs[split] = [(k, pid, names, a.raw, _seed(pid), caps) for k, pid, names in items]
         print(f"{split}: {len(jobs[split])} patients")
-    build(jobs, a.out, a.workers)
+    build(jobs, a.out, a.workers, caps=caps)
     return 0
 
 
