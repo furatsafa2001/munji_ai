@@ -428,7 +428,8 @@ def main() -> int:
     run_shock(dl, [0.9], chaotic())
     out = dl.on_fast_narrow([Ev("alert", 5.0, **nums), Ev("report", 5.0, **nums)])
     check("ShockableNet saw danger in the last 6 windows: alert and entry held (never SVT for a possible VT)",
-          out == [] and dl.report()["fast_narrow"] == {"alerts": [], "entries": [], "held": 2})
+          out == [] and dl.report()["fast_narrow"] == {"alerts": [], "wct_wide_baseline": [],
+                                                       "entries": [], "held": 2})
     check("... a held alert asks for no fast_narrow ECG",
           all(r.reason != "fast_narrow" for r in dl.take_recording_requests()))
     dl = DecisionLayer()
@@ -457,6 +458,159 @@ def main() -> int:
     req = dl.take_recording_requests()
     check("every episode is alerted, no daily limit, each with its ECG",
           kinds(out) == ["fast_narrow"] * 5 and [r.t for r in req] == [100.0, 400.0, 3600.0, 7200.0, 30000.0])
+
+    print("\nVentricular rhythm by template (comparator) -> WCT alert\n")
+
+    def tstream(pattern, t0=0.0):
+        """pattern: [(kind, bpm, count)], kind "alike", "unlike" or "noise"
+        (unlike but of impossible size) -> [(t, unlike, plausible)]."""
+        out, t = [], t0
+        for kind, bpm, n in pattern:
+            for _ in range(n):
+                out.append((t, kind != "alike", kind != "noise"))
+                t += 60.0 / bpm
+        return out
+
+    def tfeed(dl, beats, win=20.0, stride=10.0, usable=lambda te: True, shift=0.004,
+              t_from=None, until=None):
+        """Overlapping comparator windows, as feed() does for the beat model."""
+        alerts, end = [], beats[-1][0] + stride
+        te = beats[0][0] + stride if t_from is None else t_from
+        k = 0
+        while te <= (end + win if until is None else until):
+            inside = [(bt + (shift if k % 2 else 0.0), u, pl) for bt, u, pl in beats
+                      if te - win < bt <= te]
+            alerts += dl.on_template_beats(te, inside, usable=usable(te))
+            te += stride
+            k += 1
+        return alerts
+
+    def mixed(k, n, a, b):
+        """n beats at 130 bpm: kind b for k beats in every 10, else kind a."""
+        return [((b if i % 10 < k else a), 130, 1) for i in range(n)]
+
+    slow_vt = [("alike", 75, 30), ("unlike", 130, 100), ("alike", 75, 30)]
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream(slow_vt))
+    check("slow VT, 46 s of unlike beats at 130 bpm: one WCT alert, critical, from the comparator",
+          sevs(out) == [("WCT", "critical")] and out[0].source == "template", str(sevs(out)))
+    check("... its evidence: share unlike and rate",
+          out and out[0].evidence["unlike_share"] >= 0.8 and out[0].evidence["bpm"] > 100,
+          str(out[0].evidence if out else None))
+    req = dl.take_recording_requests()
+    check("... its ECG is kept", [r.reason for r in req] == ["WCT"], str(req))
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream([("alike", 75, 30), ("unlike", 200, 150), ("alike", 75, 30)]))
+    check("unlike beats at 200 bpm: WCT alert too (over 100, no upper limit)", kinds(out) == ["WCT"])
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream([("alike", 75, 30), ("unlike", 95, 80), ("alike", 75, 30)]))
+    check("unlike beats held 50 s at 95 bpm: no alert (rate must be above 100)", out == [], str(kinds(out)))
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream([("alike", 75, 30)] + mixed(3, 100, "unlike", "alike") + [("alike", 75, 30)]))
+    check("70% unlike: no alert", out == [], str(kinds(out)))
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream([("alike", 75, 30)] + mixed(1, 100, "unlike", "alike") + [("alike", 75, 30)]))
+    check("90% unlike: one WCT alert", kinds(out) == ["WCT"], str(kinds(out)))
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream([("alike", 75, 30), ("noise", 130, 100), ("alike", 75, 30)]))
+    check("unlike 'beats' of impossible size (noise the gate passed): no alert", out == [], str(kinds(out)))
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream([("alike", 75, 30)] + mixed(3, 100, "unlike", "noise") + [("alike", 75, 30)]))
+    check("30% of beats of impossible size: those 30 s are not judged, no alert", out == [], str(kinds(out)))
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream(slow_vt), usable=lambda te: not (50 <= te <= 60))
+    check("rejected windows inside the run: never 30 s of usable beats, no alert", out == [], str(kinds(out)))
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream([("alike", 75, 30), ("unlike", 130, 400), ("alike", 75, 30)]))
+    check("3 minutes of slow VT: still one alert (one per event)", kinds(out) == ["WCT"], str(kinds(out)))
+    dl = DecisionLayer()
+    out = tfeed(dl, tstream(slow_vt + [("alike", 75, 30)] + slow_vt[1:]))
+    check("a second run after more than 30 s without the rule: a second alert",
+          kinds(out) == ["WCT", "WCT"], str(kinds(out)))
+
+    dl = DecisionLayer()
+    tb = tstream([("alike", 75, 30), ("unlike", 150, 100), ("alike", 75, 30)])
+    bb = stream([("N", 75, 30), ("PVC", 150, 100), ("N", 75, 30)])
+    out, te = [], 10.0
+    while te <= tb[-1][0] + 30:
+        out += dl.on_beats(te, [(bt, c) for bt, c in bb if te - 20 < bt <= te])
+        out += dl.on_template_beats(te, [b for b in tb if te - 20 < b[0] <= te])
+        te += 10.0
+    check("beat model and comparator both see the same VT: one WCT alert", kinds(out) == ["WCT"], str(kinds(out)))
+    dl = DecisionLayer()
+    for i in range(6):
+        dl.on_shockable(i * 2.5, 0.9, organised())
+    out = tfeed(dl, tstream([("unlike", 150, 100)], t0=20.0))
+    check("ShockableNet VF/VT episode open: no WCT alert for the same event", out == [], str(kinds(out)))
+
+    print("\nPriority while a WCT episode is open\n")
+    long_vt = tstream([("alike", 75, 30), ("unlike", 130, 150), ("alike", 75, 100)])
+    dl = DecisionLayer()
+    tfeed(dl, long_vt, until=80.0)
+    out = dl.on_fast_narrow([Ev("alert", 80.0, **nums)])
+    check("the SVT (fast narrow) alert is held: never SVT for a possible VT",
+          out == [] and dl.report()["fast_narrow"]["held"] == 1)
+    out = []
+    for i in range(6):
+        out += dl.on_rhythm(80.0 + i * 2.5, (0.05, 0.9, 0.05))
+    check("the AF alert is held (same event)", out == [], str(kinds(out)))
+    out = run_rate(dl, [s_tachy] * 6, t0=80.0)
+    check("the tachycardia warning is held", out == [], str(kinds(out)))
+    out = run_rate(dl, [rate(Finding("asystole", "critical", 7.0))], t0=95.0)
+    check("a critical rate alert (asystole) is still sent", sevs(out) == [("asystole", "critical")], str(sevs(out)))
+    out = run_shock(dl, [0.9] * 4, chaotic(), t0=97.5)
+    check("a VF/VT alert is still sent (VT turning into VF)", kinds(out) == ["VF/VT"], str(kinds(out)))
+    dl = DecisionLayer()
+    tfeed(dl, long_vt)
+    out = dl.on_fast_narrow([Ev("alert", long_vt[-1][0] + 10, **nums)])
+    check("once the WCT episode is over, the SVT alert is sent again", kinds(out) == ["fast_narrow"], str(kinds(out)))
+
+    print("\nWide baseline (set once per patch)\n")
+    dl = DecisionLayer()
+    dl.set_baseline(wide=True, p_wide=0.93)
+    out = dl.on_fast_narrow([Ev("alert", 100.0, **nums), Ev("report", 100.0, **nums)])
+    check("wide baseline: the fast narrow alert is sent as WCT, critical (possible VT)",
+          sevs(out) == [("WCT", "critical")] and out[0].source == "fast_narrow+baseline", str(sevs(out)))
+    check("... its evidence says why", out and out[0].evidence["baseline"] == "wide"
+          and out[0].evidence["p_wide"] == 0.93 and out[0].evidence["bpm"] == 172.0)
+    req = dl.take_recording_requests()
+    check("... its ECG is kept, as for any WCT", [r.reason for r in req] == ["WCT"], str(req))
+    r = dl.report()
+    check("... the report event is still an entry; the doctor's report shows the baseline",
+          len(r["fast_narrow"]["entries"]) == 1 and len(r["fast_narrow"]["wct_wide_baseline"]) == 1
+          and r["baseline_wide"] is True, str(r["fast_narrow"]))
+    out = dl.on_fast_narrow([Ev("alert", 110.0, **nums)])
+    check("... a second tracker alert while that WCT is open: entered, no second page", out == [])
+    for wide in (False, None):
+        dl = DecisionLayer()
+        if wide is not None:
+            dl.set_baseline(wide=wide, p_wide=0.1)
+        out = dl.on_fast_narrow([Ev("alert", 100.0, **nums)])
+        check(f"baseline {'narrow' if wide is False else 'not known'}: the usual fast narrow warning",
+              sevs(out) == [("fast_narrow", "warning")], str(sevs(out)))
+    dl = DecisionLayer()
+    dl.set_baseline(wide=True)
+    told = run_rate(dl, [s_tachy] * 6)
+    out = dl.on_fast_narrow([Ev("alert", 20.0, **nums)])
+    check("wide baseline after a tachycardia warning: escalated to WCT, critical",
+          kinds(told) == ["sustained_tachycardia"] and sevs(out) == [("WCT", "critical")], str(sevs(out)))
+    dl = DecisionLayer()
+    dl.set_baseline(wide=True)
+    vt = tstream([("alike", 75, 30), ("unlike", 130, 100), ("alike", 75, 30)])
+    out = tfeed(dl, vt, until=50.0)
+    out += dl.on_fast_narrow([Ev("alert", 50.0, **nums)])
+    out += tfeed(dl, vt, t_from=60.0)
+    check("wide-baseline WCT, then the comparator rule in the same event: one WCT alert",
+          kinds(out) == ["WCT"], str(kinds(out)))
+
+    print("\nCouplets and triplets (report only)\n")
+    for n, bpm, want in ((2, 75, (1, 0, 0)), (3, 75, (0, 1, 0)), (3, 150, (0, 1, 1)), (4, 150, (0, 0, 1))):
+        dl = DecisionLayer()
+        out = feed(dl, stream([("N", 75, 30), ("PVC", bpm, n), ("N", 75, 30)]))
+        r = dl.report()
+        got = (r["couplets"], r["triplets"], r["nsvt"])
+        check(f"{n} PVCs in a row at {bpm} bpm: couplets, triplets, NSVT = {want}, no alert",
+              got == want and out == [], str(got))
 
     print("\n" + ("ALL CHECKS PASSED" if ok else "FAILURES ABOVE"))
     return 0 if ok else 1

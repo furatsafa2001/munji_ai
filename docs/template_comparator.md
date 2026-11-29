@@ -1,9 +1,9 @@
 # The template comparator: slow VT and WCT
 
-Status (29 November 2026): the model trained (run 3); bar A failed on
-supraventricular beats only (results below); bars B and C next. The pass
-bars below were fixed before any model was trained or tested; bar C before it
-was run.
+Status (29 November 2026): adopted (run 4) for the slow VT and WCT alert;
+results and the decision below. The pass bars were fixed before any model was
+trained or tested; bar C before it was run. The VT rule is in the decision
+layer (`on_template_beats`, bar C's rule; `docs/alerts.md`). Next: the port.
 
 ## What the client asked
 
@@ -205,6 +205,37 @@ the VT rule, in bars B and C. Run 4's bar A is the fourth look at this val
 set's beats (runs 2, 3 and timing before it), and its bar C the second at
 the same patients' recordings; written down as such.
 
+**Run 4 (29 November): Icentia11k only (no VTaC), with the size check.**
+- A: threshold 0.823 (set on tune at bar A's limits). Normal 0.64%, normal at
+  100+ 0.66%, supraventricular 9.03% (FAIL, as before), ventricular beats
+  caught 91.97% (87.5-95.7%); AUROC 0.984; at the rule's normal-beat rate
+  97.5% against 49.4%.
+- B (VFDB, 24 runs): median share 100% (pass); runs reaching 80% 75% (pass,
+  at the line); better than the current rule: FAIL (the rule 92% and 79%: one
+  run more of 24). The size check set aside 0 of 2,316 VT beats. VTaC, shown
+  apart: model median 70%, rule 41%. Lowest: VFDB 602 and 423 (noisy VT).
+- C: PASS. Sinus over 100 bpm 2,090 judged stretches, 0 alerts (100%); AF or
+  flutter 525, 0 (100%); no false alert in labelled signal. 11 alerts in
+  signal the experts left unlabelled (0.30 per 24 h, 3 patients): noise of
+  ordinary size, which the gate passed and the size check cannot see. The
+  current rule on the same beats and gate: sinus 95.22% (fails), 34 false
+  alerts (0.92 per 24 h) and 295 in unlabelled signal.
+
+**Decision (29 November): the comparator is adopted for the slow VT and WCT
+alert**, with every result above written down as it fell:
+- the rhythm-level goals (AHA, bar C) are met with no false alert in
+  labelled signal; the current rule fails them, so it is not an alternative;
+- on verified VT, 75% of runs reach the alert's 80% share, at the AHA goal
+  for VT detection (sensitivity over 75%), and one run of 24 fewer than the
+  rule;
+- bar A's supraventricular line fails for beats that shape and timing both
+  call ventricular (aberrant, or labelled wrong; a sustained run of them is a
+  WCT);
+- open: the 0.30 alerts per 24 h in noise (the quality gate; Furat told),
+  noisy VT (VFDB 423, 602), few verified VT runs. To improve later with more
+  data; any change is judged on the same bars again, and the test split is
+  still used once, at the end.
+
 **Tune diagnostic** (printed after training, tune patients only): the
 threshold each group's target alone would give and the ventricular beats
 caught there, which group sets the threshold, and the supraventricular beats
@@ -337,3 +368,6 @@ TFLite like the others.
   rhythm's alert into "WCT, possible VT". No question to the patient.
 - Paced beats were left out of all training data, so the model's verdict on
   them is unknown until the wide-baseline step tests it.
+- Intermittent or rate-responsive pacing with a narrow template: paced beats
+  over 100 bpm for 30 s alert "WCT, possible VT". A ventricular paced rhythm
+  is a WCT by definition; the alert is kept (`docs/alerts.md`).

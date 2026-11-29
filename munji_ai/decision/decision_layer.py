@@ -8,6 +8,8 @@
     alerts = dl.on_rate(t, rate_report, usable=True, lead_off=False, complete=True)
     alerts = dl.on_beats(t, beats_from_mask(mask, t_start), usable=p_usable >= 0.90)
     alerts = dl.on_fast_narrow(tracker.push(chunk), usable=True, lead_off=False)
+    alerts = dl.on_template_beats(t, [(time_s, unlike, plausible), ...], usable=True)
+    dl.set_baseline(wide=True, p_wide=0.93)   # once per patch, from the wide-baseline model
     summary = dl.report()            # AF burden and counts for the doctor's PDF
     saves = dl.take_recording_requests()   # ECG strips the app should keep
 
@@ -88,14 +90,15 @@ Rate rules (rate engine)
     technical notices.
 
 Priority
-    While a VF/VT episode is active, AF and rate warnings are held back: the
-    person is already being told the most urgent thing.
+    VF/VT, then WCT, then everything else. While a VF/VT or WCT episode is
+    active, AF and rate warnings are held back: the person is already being
+    told the most urgent thing. Critical rate alerts are never held.
 
     The engine no longer names a fast rhythm narrow (SVT) or wide: its width
     estimate failed on the QT Database. Ventricular rhythms come from the
     ventricular-beat detector, and the fast narrow (SVT) label from the
     fast narrow tracker (below). It stays held while ShockableNet saw danger
-    in the last 6 windows (ventricular_hold).
+    in the last 6 windows or a WCT episode is open (ventricular_hold).
 
 Fast narrow rhythm (rules/fast_narrow.FastNarrowTracker, every 2.5 s)
     The tracker compares every beat with the patient's own (a template from
@@ -123,6 +126,41 @@ Fast narrow rhythm (rules/fast_narrow.FastNarrowTracker, every 2.5 s)
         ECG is still kept: it is the same episode, and the rate notification
         keeps none.
 
+Ventricular rhythm by template (models/template_comparator, every beat)
+    The comparator judges each beat the app's detector finds against the
+    patient's own patch-on template (docs/template_comparator.md). The app
+    sends (time, unlike, plausible): unlike = score over the checkpoint's
+    threshold; plausible = the size check passed (a "beat" far bigger or
+    smaller than any real beat is noise the gate let through).
+
+    Alert "WCT" (possible VT), emergent (critical): over the last 30 s of
+    usable beats, the rate is over 100 bpm (60 x (beats - 1) / span), 80% or
+    more of the beats are of a possible size, and 80% or more are unlike the
+    template. Over 100 bpm with no upper limit: the VT definition (2017
+    AHA/ACC/HRS) and the client's ("wide-complex rhythm >100 bpm"); 30 s: the
+    sustained-VT definition; a wide tachycardia is treated as VT until proven
+    otherwise, so rate-related aberrancy alerts too (a WCT by the client's own
+    definition). Bar C: no false alert in labelled signal (255 patients,
+    889 h); bar B: 75% of verified VT runs (VFDB) reach the 80%.
+
+    One WCT alert per event, shared with the beat-model rule below and the
+    wide-baseline path. The episode ends 30 s after the rule last held. No
+    WCT alert while a ShockableNet VF/VT episode is open; a VF/VT alert during
+    a WCT episode is still sent (VT turning into VF). While a WCT episode is
+    open: the SVT (fast narrow) path is held, so a rhythm that might be VT is
+    never named SVT; the AF alert and the rate warnings are held (same event);
+    critical rate alerts (profound bradycardia, asystole) are still sent.
+
+Wide baseline (models/wide_baseline, once per patch)
+    set_baseline() takes the wide-baseline model's answer on the patch-on
+    template: is the patient's own beat already wide (QRS 120 ms or more:
+    complete BBB, paced)? In such a patient an SVT keeps the wide shape, so
+    the comparator sees it alike; by width it is a WCT. So for a patient with
+    a wide baseline, the fast narrow tracker's alert is sent as "WCT"
+    (possible VT), emergent, instead of "fast_narrow" (docs/wide_baseline.md,
+    bars W and X). Sinus tachycardia still gives no alert: the tracker alerts
+    only an abrupt fast regular rhythm.
+
 Beats (BeatSegmenter, every beat window)
     Each beat arrives as (time in seconds, "N" | "PAC" | "PVC");
     beats_from_mask() turns the model's per-sample mask into that, reading it
@@ -133,6 +171,10 @@ Beats (BeatSegmenter, every beat window)
 
     NSVT, report only: 3 or more consecutive PVCs above 100 bpm that end
     within 30 s (2017 AHA/ACC/HRS definition).
+
+    Couplets and triplets, report only (the client's list): runs of exactly
+    2 and exactly 3 consecutive PVCs, at any rate. A triplet over 100 bpm is
+    also an NSVT.
 
     Sustained VT, alert "WCT" (possible VT), emergent (critical): over the
     last 30 s of usable beats, at least 80% are PVCs and the rate is above
@@ -169,6 +211,24 @@ Naming VF or VT (off: config.VFVT_NAMING_ENABLED)
 Lead-off
     4 lead-off windows in the last 6 raise one "check the patch" notice per
     episode.
+
+The client's list (MUNJI AI Abnormalities, CM5) and what this layer does
+    ST elevation / depression, T-wave changes    out of scope (agreed with the client)
+    Suspected AV block                           out of scope (agreed); a slow rate alerts
+    Normal sinus rhythm                          the baseline; no alert
+    Sinus bradycardia / tachycardia              doctor's report (rate tiers)
+    Extreme bradycardia                          below 40 held 30 s: warning; 30 or less: critical
+    Extreme tachycardia                          180 or more held 30 s: warning
+    Sinus pause / long pause                     more than 3 s: warning
+    Asystole                                     more than 6 s, leads on: critical
+    AF, suspected atrial flutter                 "AF/AFL": warning
+    SVT                                          "fast_narrow": warning; "WCT" if the baseline is wide
+    VT                                           "VF/VT" (ShockableNet, fast) or "WCT" (slow): critical
+    VF                                           "VF/VT": critical
+    Wide-complex tachycardia                     "WCT" (possible VT): critical
+    PVCs, couplets / triplets, bigeminy /        doctor's report
+      trigeminy, PACs
+    Artifact                                     the quality gate, the size check, "check the patch"
 """
 
 from __future__ import annotations
@@ -307,10 +367,19 @@ class DecisionLayer:
         self.patterns = {"bigeminy": 0, "trigeminy": 0}
         self._vt_active = False
         self._vt_last_true = -np.inf
+        self._vt_source = None                # what opened the WCT episode
         self.recording_requests: list = []
         self._recordings_taken = 0
         # fast narrow rhythm: every event the tracker sent, and what became of it
         self.fast_narrow_log: list = []       # (t, kind, outcome, info)
+        # ventricular rhythm by template (comparator verdicts per beat)
+        self._tb: deque = deque()             # (t, unlike, plausible), usable windows only
+        self._tb_last = -np.inf
+        self._tb_cov = None                   # usable comparator beats continuous since
+        # the patient's own beat, from the wide-baseline model (None: not known yet)
+        self.baseline_wide = None
+        self.baseline_p = None
+        self.runs = {"couplets": 0, "triplets": 0}
 
     # ---------------------------------------------------------------- inputs
     def on_shockable(self, t: float, p_shockable: float, rate=None,
@@ -344,7 +413,7 @@ class DecisionLayer:
         self.other_windows += int(not is_af and p_other >= max(p_nsr, p_af))
         out = []
         if self._af.step(is_af):
-            if self._shock.active:
+            if self._shock.active or self._vt_active:     # same event: VF/VT or WCT sent
                 return []
             if t - self._last_af_alert >= self.cfg.af_realert_s:
                 self._last_af_alert = t
@@ -408,7 +477,7 @@ class DecisionLayer:
                 continue
             self._rate_level[family] = f.notify
             severity = NOTIFY_SEVERITY[f.notify]
-            if self._shock.active and severity != "critical":
+            if (self._shock.active or self._vt_active) and severity != "critical":
                 continue
             out.append(Alert(t, f.kind, severity, "rate", f.detail,
                              {"value": float(f.value), "notify": f.notify}))
@@ -455,12 +524,25 @@ class DecisionLayer:
             kind, t, info = e.kind, float(e.t), dict(getattr(e, "info", {}) or {})
             if kind not in ("alert", "report"):
                 continue                                  # "template": the app stores it
-            if "fast_narrow" in self.cfg.ventricular_hold and self.ventricular_activity():
+            if "fast_narrow" in self.cfg.ventricular_hold and self._possible_vt_open():
                 outcome = "held: ventricular"
             elif lead_off is True or not usable:
                 outcome = "held: signal"
             elif kind == "report":
                 outcome = "entered"
+            elif self.baseline_wide and self._vt_active:  # this WCT was already sent
+                outcome = "entered: WCT open"
+            elif self.baseline_wide:                      # by width a WCT: critical, even
+                outcome = "sent: WCT (wide baseline)"     # after a tachycardia warning
+                self._vt_active, self._vt_last_true = True, t   # one WCT alert per event
+                self._vt_source = "baseline"
+                ev = {k: _num(info.get(k)) for k in ("bpm", "onset_drop", "rate_before",
+                                                     "regular_ms", "lorenz", "share")}
+                ev.update(baseline="wide", p_wide=_num(self.baseline_p))
+                out.append(Alert(t, "WCT", "critical", "fast_narrow+baseline",
+                                 "wide-complex tachycardia, possible VT: a sudden fast regular "
+                                 "rhythm in a patient whose own beat is wide (bundle branch block "
+                                 "or paced)", ev))
             elif self._tachy_told():
                 outcome = "entered: rate alert open"
                 self._keep_ecg(t, "fast_narrow")          # same episode: keep its ECG
@@ -473,6 +555,58 @@ class DecisionLayer:
                                                                  "regular_ms", "lorenz", "share")}))
             self.fast_narrow_log.append((t, kind, outcome, info))
         return self._emit(out)
+
+    def set_baseline(self, wide: bool, p_wide: float | None = None) -> None:
+        """The wide-baseline model's answer on this patch's template."""
+        self.baseline_wide = bool(wide)
+        self.baseline_p = None if p_wide is None else float(p_wide)
+
+    def on_template_beats(self, t: float, beats, usable: bool = True,
+                          lead_off: bool | None = None) -> list[Alert]:
+        """Comparator verdicts: [(time_s, unlike, plausible)] for the detector's
+        beats in one window, as bar C made them:
+            unlike    = score > checkpoint info["threshold"]  (strictly above)
+            plausible = models.template_comparator.plausible(
+                            size_ratio(beat, template), info["size_limits"])
+        usable: the gate accepted the window; lead_off as on_rate."""
+        if not usable or lead_off is True:
+            self._tb.clear()
+            self._tb_cov = None
+            return self._emit(self._vt_step(t, False))
+        for bt, un, pl in sorted((float(b[0]), bool(b[1]), bool(b[2])) for b in beats):
+            if bt <= self._tb_last + C.BEAT_DEDUP_SEC:
+                continue
+            self._tb_last = bt
+            if self._tb_cov is None:
+                self._tb_cov = bt
+            self._tb.append((bt, un, pl))
+        while self._tb and self._tb[0][0] < self._tb_last - C.VT_SUSTAINED_SEC - 5.0:
+            self._tb.popleft()
+        return self._emit(self._template_vt_check(t))
+
+    def _template_vt_check(self, t: float) -> list:
+        if self._tb_cov is None or not self._tb:
+            return self._vt_step(t, False)
+        ref = self._tb[-1][0]
+        lo = ref - C.VT_SUSTAINED_SEC
+        if self._tb_cov > lo + 60.0 / C.VT_MIN_BPM:          # not 30 s of usable beats yet
+            return self._vt_step(ref, False)
+        win = [b for b in self._tb if b[0] >= lo]
+        span = win[-1][0] - win[0][0] if len(win) > 1 else 0.0
+        if span < C.VT_SUSTAINED_SEC - 60.0 / C.VT_MIN_BPM:
+            return self._vt_step(ref, False)
+        n = len(win)
+        bpm = 60.0 * (n - 1) / span
+        sized = sum(pl for _, _, pl in win) / n
+        share = sum(un and pl for _, un, pl in win) / n
+        ok = bpm > C.VT_MIN_BPM and sized >= C.VT_SUSTAINED_PVC_FRACTION and share >= C.VT_SUSTAINED_PVC_FRACTION
+        return self._vt_step(ref, ok, share, bpm, source="template")
+
+    def _possible_vt_open(self) -> bool:
+        """ShockableNet saw danger, or a WCT episode is open that is not the
+        tracker's own (wide baseline): then the tracker's events are held."""
+        return (self._shock.active or any(self._shock_recent)
+                or (self._vt_active and self._vt_source != "baseline"))
 
     def _tachy_told(self) -> bool:
         """A sustained-tachycardia notification is open (sent, episode not over)."""
@@ -500,6 +634,10 @@ class DecisionLayer:
 
     def _close_run(self) -> None:
         run, self._run = self._run, []
+        if len(run) == 2:
+            self.runs["couplets"] += 1
+        elif len(run) == 3:
+            self.runs["triplets"] += 1
         if len(run) < C.VT_MIN_BEATS:
             return
         dur = run[-1] - run[0]
@@ -566,16 +704,23 @@ class DecisionLayer:
         ok = frac >= C.VT_SUSTAINED_PVC_FRACTION and bpm > C.VT_MIN_BPM
         return self._vt_step(ref, ok, frac, bpm)
 
-    def _vt_step(self, t: float, ok: bool, frac=None, bpm=None) -> list:
+    def _vt_step(self, t: float, ok: bool, frac=None, bpm=None, source: str = "beats") -> list:
         out = []
         if ok:
             if not self._vt_active:
                 self._vt_active = True
+                self._vt_source = source
                 if not self._shock.active:          # rule: one alert per event
-                    out.append(Alert(t, "WCT", "critical", "beats",
-                                     "wide-complex tachycardia, possible VT: "
-                                     "ventricular beats held for 30 s",
-                                     {"pvc_fraction": float(frac), "bpm": float(bpm)}))
+                    if source == "template":
+                        out.append(Alert(t, "WCT", "critical", "template",
+                                         "wide-complex tachycardia, possible VT: beats unlike "
+                                         "the patient's own, over 100 bpm, held for 30 s",
+                                         {"unlike_share": float(frac), "bpm": float(bpm)}))
+                    else:
+                        out.append(Alert(t, "WCT", "critical", "beats",
+                                         "wide-complex tachycardia, possible VT: "
+                                         "ventricular beats held for 30 s",
+                                         {"pvc_fraction": float(frac), "bpm": float(bpm)}))
             self._vt_last_true = t
         elif self._vt_active and t - self._vt_last_true > C.VT_SUSTAINED_SEC:
             self._vt_active = False
@@ -596,8 +741,9 @@ class DecisionLayer:
         return "VT" if best >= C.VT_MIN_BEATS else "VF/VT"
 
     def ventricular_activity(self) -> bool:
-        """ShockableNet saw danger recently, or its episode is still open."""
-        return self._shock.active or any(self._shock_recent)
+        """ShockableNet saw danger recently, its episode is still open, or a
+        WCT episode is open."""
+        return self._shock.active or any(self._shock_recent) or self._vt_active
 
     # --------------------------------------------------------------- outputs
     def report(self) -> dict:
@@ -614,6 +760,9 @@ class DecisionLayer:
                 "pac_count": self.beat_counts["PAC"],
                 "pvc_burden": self._burden_report(),
                 "nsvt": len(self.nsvt),
+                "couplets": self.runs["couplets"],
+                "triplets": self.runs["triplets"],
+                "baseline_wide": self.baseline_wide,
                 "nsvt_runs": list(self.nsvt),
                 "long_vt_runs": list(self.long_runs),
                 "bigeminy_episodes": self.patterns["bigeminy"],
@@ -628,6 +777,8 @@ class DecisionLayer:
         and how many events were held."""
         log = self.fast_narrow_log
         return {"alerts": [(t, info) for t, k, o, info in log if k == "alert" and o == "sent"],
+                "wct_wide_baseline": [(t, info) for t, k, o, info in log
+                                      if o == "sent: WCT (wide baseline)"],
                 "entries": [(t, info) for t, k, o, info in log if o.startswith("entered")],
                 "held": sum(o.startswith("held") for _, _, o, _ in log)}
 

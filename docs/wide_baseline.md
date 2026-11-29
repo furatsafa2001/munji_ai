@@ -3,8 +3,10 @@
 Status (29 November 2026): research done and pass bars fixed, before any data
 is built or any model trained; data downloaded (PTB-XL, PTB-XL+, Chapman val);
 the builder (`data/wide_templates.py`), the model (`models/wide_baseline.py`)
-and the trainer with bars W and X (`train/train_wide_baseline.py`) written and
-tested on synthetic data. Next: build and train on the real data.
+and the trainer with bars W and X (`train/train_wide_baseline.py`); trained,
+bars W and X passed, adopted (results below). In the decision layer:
+`set_baseline` once per patch; a wide baseline sends the SVT alert as "WCT,
+possible VT", critical (`docs/alerts.md`). Next: the port.
 
 ## How to run
 
@@ -109,6 +111,40 @@ PTB-XL, where the width is measured.
 If W or X fails, the model is not used, and the result is written down; the
 bars are not moved.
 
+## Results (29 November 2026): bars W and X passed; adopted
+
+Data: PTB-XL 19,601 records read (fold 10 never read), 19,431 with a template
+(92.8% the app's own, the rest the matching median); train 17,263 (1,679 wide,
+1,137 at 110 to 119 ms, 14,447 narrow), fold 9 2,168 from 1,934 patients.
+Chapman val 6,838 read, 6,493 with a template (2,920 normal). Model 56,617
+parameters; epoch 27 kept (tune AUROC 0.991), threshold 0.566.
+
+| Bar W, PTB-XL fold 9 | Result | Line |
+|---|---|---|
+| Wide (global QRS 120 ms or more) called wide | 94.63% (91.5-97.5), n 205 | 90%: PASS |
+| Narrow (under 110 ms) called narrow | 96.40% (95.5-97.3), n 1,831 | 95%: PASS |
+| Complete LBBB called wide | 98.15% (93.9-100), n 54 | 95%: PASS |
+| Complete RBBB called wide | 96.30% (90.4-100), n 54 | 95%: PASS |
+| AUROC, wide against narrow | 0.986 | |
+
+Reported (no bar): 110 to 119 ms called wide 56.1%; paced (PACE) 92.3%, n 26;
+pacemaker pattern 92.0%, n 25; IVCD 44.2%, n 77 (weak from one lead, as
+expected); incomplete RBBB 31.3%; incomplete LBBB 85.7%, n 7; WPW 57.1%, n 7;
+left anterior fascicular block 35.0%, n 163, and posterior 72.2%, n 18
+(narrow by definition: these patients' SVT alerts would go out as WCT,
+over-triage).
+
+| Bar X, Chapman val | Result | Line |
+|---|---|---|
+| Normal ECGs called narrow | 98.42% (98.0-98.8), n 2,920 | 90%: PASS |
+
+Reported: RBBB code called wide 88.8% (complete and incomplete mixed), LBBB
+code 75.9% (with fascicular blocks), IVB 27.2%, WPW 55.6%, n 9.
+
+Decision (29 November): adopted. The app runs it once on each patch-on
+template; a wide result makes that patient's SVT alerts "WCT, possible VT",
+emergency.
+
 ## Known limits
 
 - CM5 is close to V5, not the same lead; amplitude and shape differ. The
@@ -116,8 +152,8 @@ bars are not moved.
 - Intermittent or rate-responsive pacing: a template made from the patient's
   own narrow beats, and paced beats later, look unlike it; at over 100 bpm for
   30 s the comparator would alert "WCT, possible VT". A ventricular paced
-  rhythm is a cause of WCT by definition; it is written down as a known alert
-  path, to look at in the VT rule step.
+  rhythm is a cause of WCT by definition; the alert is kept, as a known
+  alert path (`docs/alerts.md`).
 - IVCD and incomplete BBB near 120 ms: one lead cannot tell them well.
 
 ## Sources
