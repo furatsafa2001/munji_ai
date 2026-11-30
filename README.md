@@ -75,6 +75,18 @@ rate engine takes input in millivolts, never normalised.
 
 Each module's docstring lists its options.
 
+## Tests
+
+```
+python tests/run_all.py                 # every test file; skips what needs a missing package
+python tests/run_all.py -k rules        # only the files whose name holds "rules"
+```
+
+GitHub Actions runs them on every push and pull request
+(`.github/workflows/tests.yml`): one job without torch, which must pass, and
+one with torch on CPU, which reports but does not block yet (model files and
+data are not in the repository). A red mark on a commit means a test failed.
+
 ## Test split
 
 The test split is held out. Model and threshold decisions use
