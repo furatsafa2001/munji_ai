@@ -147,7 +147,8 @@ def train_one_fold(stage, Xtr, ytr, Xva, device, args, classes):
     aug = None
     if getattr(args, "augment", False):
         from ..data.train_augment import TrainAugment
-        aug = TrainAugment(args._bank_train, device, seed=args.seed)
+        aug = TrainAugment(args._bank_train, device, seed=args.seed,
+                           tremor=getattr(args, "_tremor_train", None))
     crit = Loss(class_weights(ytr).to(device),
                 **{penalty_kw: args.penalty},
                 gamma=args.gamma).to(device)
@@ -165,7 +166,8 @@ def train_one_fold(stage, Xtr, ytr, Xva, device, args, classes):
         for xb, yb in loader:
             xb, yb = xb.to(device), yb.to(device)
             if aug is not None:
-                xb = aug(xb)
+                ok = yb != idx[cfg["positive"]] if cfg.get("positive") in idx else None
+                xb = aug(xb, tremor_ok=ok) if aug.tremor is not None else aug(xb)
             opt.zero_grad()
             crit(model(xb), yb).backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -244,6 +246,8 @@ def main(argv=None) -> int:
                     help="focal loss gamma; 0 = plain weighted cross-entropy")
     ap.add_argument("--augment", action="store_true",
                     help="NSTDB noise, jitter and cutout on training batches")
+    ap.add_argument("--tremor", action="store_true",
+                    help="with --augment: also real tremor, training subjects only (data/tremor_bank.py)")
     ap.add_argument("--noisy-eval", type=float, default=None, metavar="SNR_DB",
                     help="also score each held-out fold with NSTDB noise at this SNR")
     ap.add_argument("--save-models", action="store_true",
@@ -256,6 +260,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.extra_negatives and a.stage != "shockable":
         ap.error("--extra-negatives applies to the shockable stage only")
+    if a.tremor and not a.augment:
+        ap.error("--tremor needs --augment")
 
     cfg = STAGES[a.stage]
     classes = list(cfg["classes"])
@@ -272,6 +278,9 @@ def main(argv=None) -> int:
         from ..data.train_augment import BANK_NAME, load_noise_bank, split_bank
         a._bank_train, a._bank_eval = split_bank(
             load_noise_bank(a.cache / BANK_NAME))
+    if a.tremor:
+        from ..data.tremor_bank import BANK_NAME as TREMOR_BANK, load_bank
+        a._tremor_train = load_bank(a.cache / TREMOR_BANK, "train")
     Xe = ye = None
     if a.extra_negatives:
         with np.load(a.extra_negatives, allow_pickle=False) as e:
@@ -294,7 +303,7 @@ def main(argv=None) -> int:
     print(f"folds       {a.folds}, grouped by patient")
     print(f"device      {device}")
     print(f"gamma       {a.gamma}  (focal; 0 = weighted cross-entropy)")
-    print(f"augment     {'on (noise, jitter, cutout)' if a.augment else 'off'}")
+    print(f"augment     {'on (noise, jitter, cutout' + (', tremor' if a.tremor else '') + ')' if a.augment else 'off'}")
     if Xe is not None:
         print(f"extra neg   {len(Xe):,} windows from {len(extra_patients)} patients, "
               f"training folds only")

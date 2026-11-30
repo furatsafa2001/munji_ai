@@ -1,0 +1,44 @@
+source      checkpoints/shock_cv_aha  (22,950 windows, 5 fold models)
+operating   threshold 0.55, rule 4/6
+
+windows ...
+per rhythm (reads annotations, a minute or two) ...
+noise ...
+arrest recordings, EC57-style ...
+  cudb       10/32        1 s
+  cudb       20/32        3 s
+  cudb       30/32        4 s
+  cudb       32/32        4 s
+  vfdb       10/18       10 s
+  vfdb       18/18       14 s
+daily life, full recordings (the slow part) ...
+  nsrdb      10/18      293 s
+  nsrdb      18/18      521 s
+  stdb       10/21      526 s
+  stdb       20/21      531 s
+  stdb       21/21      531 s
+  edb        10/78      555 s
+  edb        20/78      577 s
+  edb        30/78      599 s
+  edb        40/78      622 s
+  edb        50/78      644 s
+  edb        60/78      666 s
+  edb        70/78      688 s
+  edb        78/78      705 s
+  fantasia   10/32      727 s
+  fantasia   20/32      748 s
+  fantasia   30/32      769 s
+  fantasia   32/32      774 s
+
+==================================================================
+  VF sensitivity, per window                         0.8387  >= 0.90    below
+  rapid VT sensitivity, per window                   0.9423  >= 0.75    meets
+  normal sinus specificity, per window               0.9885  >= 0.99    below
+  specificity outside arrest recordings, per window   0.9999  >= 0.99    meets
+  VF/VT episode sensitivity (ESe)                    0.8817  > 0.80     meets
+  VF/VT episode positive predictivity (E+P)          0.6164  > 0.80     below
+  sustained VF/VT detected                                1  1.00 (no sustained episode missed) meets
+  false alarms per patient-day                       0.2159  <= 0.29    meets
+  false alarms per patient-day, best device          0.2159  0.00075    above
+
+wrote reports/shockable_aha_055/summary.md, metrics.json and 8 figures

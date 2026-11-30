@@ -191,6 +191,18 @@ def make_template(rec, fs: int):
                                  blocked_spans(rec, fs, TEMPLATE_SEARCH_SEC), TEMPLATE_SEARCH_SEC)
 
 
+def patient_qrs_mv(wide: np.ndarray | None, fs: int) -> float | None:
+    """The patient's QRS size, peak to valley in mV, on the wide template: over
+    +/- QRS_AMP_HALF_MS around its R (WIDE_PRE_SEC into it), as the detector
+    reads every beat. None without a template. The rate engine's ref_amp_mv."""
+    if wide is None:
+        return None
+    w = np.asarray(wide, float)
+    r, half = int(round(WIDE_PRE_SEC * fs)), max(1, int(C.QRS_AMP_HALF_MS / 1000.0 * fs))
+    seg = w[max(0, r - half):min(len(w), r + half + 1)]
+    return float(np.ptp(seg)) if seg.size else None
+
+
 def templates_from_signal(x: np.ndarray, fs: int, blocked: list = (), search_sec: float | None = None):
     """(Template, wide template) from a signal, as the app makes them at
     patch-on: the first qualifying 10 s stretch within search_sec, outside

@@ -1,0 +1,21 @@
+size check: a beat counts only between 0.199 and 5.43 times the template
+model: checkpoints/template_comparator/template_comparator.pt (threshold 0.823, set on tune patients)
+  vfdb 428: no template
+  vfdb 429: no template
+  vfdb 605: no template
+  vfdb: 24 runs
+  cudb: 0 runs
+  vtac: 120 runs
+  sddb: 0 runs
+
+BAR B, real VT at 100 to 150 bpm, runs of 10+ beats
+  (vtac, not in the verdict, no beat-level truth: 120 runs, median share model 70%, rule 41%; runs at 80%+ model 46%, rule 39%)
+  source   runs  beats   median share, model    rule   runs at 80%+, model    rule
+  vfdb       24   2316                  100%     92%                   75%     79%
+  all 24 runs: median share 100% (80% or more)  ->  PASS
+  runs reaching 80%: 75% (3 in 4 or more)  ->  PASS
+  better than the current rule (median 92%, 79% of runs reaching 80%)  ->  FAIL
+  VT beats the size check set aside: 0 of 2316 (0.00%)
+  lowest runs: vfdb 602 at 1602 s (14 beats, 134 bpm): 21%, vfdb 423 at 1241 s (18 beats, 146 bpm): 33%, vfdb 423 at 1340 s (15 beats, 149 bpm): 40%, vfdb 423 at 906 s (10 beats, 149 bpm): 50%, vfdb 427 at 837 s (10 beats, 146 bpm): 70%, vfdb 607 at 1644 s (10 beats, 147 bpm): 70%, vfdb 430 at 1946 s (10 beats, 138 bpm): 90%, vfdb 430 at 1941 s (11 beats, 129 bpm): 91%
+  BAR B  ->  FAIL
+  picture: checkpoints/template_comparator/bar_b_lowest.png

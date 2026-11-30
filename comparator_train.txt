@@ -1,0 +1,53 @@
+no VTaC
+fit   1049 patients (544 with ventricular beats): N 125880, of them 34647 at 100+, S 17313, V 23493
+tune  262 patients (136 with ventricular beats): N 31440, of them 8614 at 100+, S 4095, V 4881
+device mps; 52721 parameters
+  epoch  1: loss 0.3886; tune: loss 0.1436, AUROC 0.9794, threshold 0.920, ventricular caught 84.7% (N 0.74%, N>=100 0.55%, S 4.98%), 9 s
+  epoch  2: loss 0.3031; tune: loss 0.1297, AUROC 0.9804, threshold 0.930, ventricular caught 84.6% (N 0.48%, N>=100 0.42%, S 4.98%), 7 s
+  epoch  3: loss 0.2777; tune: loss 0.1326, AUROC 0.9812, threshold 0.942, ventricular caught 82.9% (N 0.36%, N>=100 0.37%, S 4.98%), 8 s
+  epoch  4: loss 0.2587; tune: loss 0.1338, AUROC 0.9772, threshold 0.900, ventricular caught 87.0% (N 0.64%, N>=100 0.37%, S 4.98%), 7 s
+  epoch  5: loss 0.2432; tune: loss 0.1232, AUROC 0.9776, threshold 0.946, ventricular caught 83.5% (N 0.46%, N>=100 0.38%, S 4.98%), 7 s
+  epoch  6: loss 0.2336; tune: loss 0.1409, AUROC 0.9787, threshold 0.959, ventricular caught 84.7% (N 0.49%, N>=100 0.39%, S 4.98%), 7 s
+  epoch  7: loss 0.2234; tune: loss 0.1192, AUROC 0.9821, threshold 0.913, ventricular caught 87.4% (N 0.59%, N>=100 0.39%, S 4.98%), 7 s
+  epoch  8: loss 0.2214; tune: loss 0.0979, AUROC 0.9834, threshold 0.908, ventricular caught 84.6% (N 0.32%, N>=100 0.27%, S 4.98%), 7 s
+  epoch  9: loss 0.2108; tune: loss 0.0950, AUROC 0.9837, threshold 0.817, ventricular caught 84.7% (N 0.40%, N>=100 0.56%, S 4.98%), 7 s
+  epoch 10: loss 0.2015; tune: loss 0.1363, AUROC 0.9809, threshold 0.976, ventricular caught 82.9% (N 0.32%, N>=100 0.22%, S 4.98%), 7 s
+  epoch 11: loss 0.2002; tune: loss 0.1332, AUROC 0.9815, threshold 0.967, ventricular caught 83.5% (N 0.33%, N>=100 0.23%, S 4.98%), 7 s
+  epoch 12: loss 0.1893; tune: loss 0.1247, AUROC 0.9764, threshold 0.895, ventricular caught 84.8% (N 0.68%, N>=100 0.59%, S 4.98%), 7 s
+  epoch 13: loss 0.1858; tune: loss 0.1027, AUROC 0.9843, threshold 0.823, ventricular caught 88.2% (N 0.80%, N>=100 0.73%, S 4.98%), 7 s
+  epoch 14: loss 0.1834; tune: loss 0.1021, AUROC 0.9842, threshold 0.876, ventricular caught 85.0% (N 0.46%, N>=100 0.41%, S 4.98%), 7 s
+  epoch 15: loss 0.1756; tune: loss 0.1088, AUROC 0.9850, threshold 0.944, ventricular caught 83.7% (N 0.27%, N>=100 0.28%, S 4.98%), 7 s
+  epoch 16: loss 0.1744; tune: loss 0.1116, AUROC 0.9838, threshold 0.895, ventricular caught 87.2% (N 0.63%, N>=100 0.45%, S 4.98%), 7 s
+  epoch 17: loss 0.1681; tune: loss 0.1161, AUROC 0.9819, threshold 0.941, ventricular caught 82.9% (N 0.50%, N>=100 0.30%, S 4.98%), 7 s
+  epoch 18: loss 0.1653; tune: loss 0.1045, AUROC 0.9849, threshold 0.905, ventricular caught 86.0% (N 0.65%, N>=100 0.34%, S 4.98%), 7 s
+  epoch 19: loss 0.1598; tune: loss 0.1286, AUROC 0.9844, threshold 0.963, ventricular caught 83.4% (N 0.48%, N>=100 0.33%, S 4.98%), 7 s
+  epoch 20: loss 0.1580; tune: loss 0.1091, AUROC 0.9857, threshold 0.955, ventricular caught 83.8% (N 0.60%, N>=100 0.35%, S 4.98%), 132 s
+  epoch 21: loss 0.1538; tune: loss 0.1011, AUROC 0.9864, threshold 0.896, ventricular caught 86.9% (N 0.50%, N>=100 0.56%, S 4.98%), 7 s
+size limits from training patients' labelled beats: 0.199 to 5.43 times the template
+kept epoch 13: tune AUROC 0.9843, threshold 0.823, ventricular caught 88.2%  ->  checkpoints/template_comparator/template_comparator.pt
+
+TUNE DIAGNOSTIC (tune patients only; val not used)
+  threshold from N alone (at most 1.00%): 0.704, ventricular caught there 89.9%
+  threshold from N_fast alone (at most 2.00%): 0.500, ventricular caught there 91.2%
+  threshold from S alone (at most 5.00%): 0.823, ventricular caught there 88.2%   <- sets the threshold
+  supraventricular beats above the normal beats' threshold 0.704: 243 of 4095
+  by patient: icentia11k:p00054 59 of 60, icentia11k:p01257 29 of 60, icentia11k:p00029 18 of 34, icentia11k:p00654 10 of 60, icentia11k:p00778 10 of 60, icentia11k:p00721 8 of 36, icentia11k:p00819 7 of 10, icentia11k:p01967 7 of 60
+  the top 24 saved: checkpoints/template_comparator/tune_s_high.npz
+  picture: checkpoints/template_comparator/tune_s_high.png
+
+BAR A, Icentia11k val: 255 patients never trained or tuned on (threshold 0.823 from tune)
+                                                  model    95% (patients)       n  current rule
+  normal beats called ventricular                 0.64%        0.28-1.16%   30572        10.95%
+  normal beats at 100 bpm or more                 0.66%        0.38-0.98%    8361         6.18%
+  supraventricular beats called ventricular       9.03%       5.22-13.52%    3744        13.57%
+  ventricular beats caught                       91.97%      87.46-95.66%    5030        49.36%
+  normal beats called ventricular: 0.64% (at most 1%)  ->  PASS
+  normal beats at 100 bpm or more: 0.66% (at most 2%)  ->  PASS
+  supraventricular beats called ventricular: 9.03% (at most 5%)  ->  FAIL
+  at the current rule's 10.95% on normal beats: model catches 97.5% of ventricular beats, the rule 49.4%  ->  PASS
+  AUROC (ventricular against all others): 0.9839
+  most normal beats at 100+ called ventricular, by patient (20+ such beats): icentia11k:p01445 19.4% of 31, icentia11k:p00726 10.0% of 60, icentia11k:p01526 6.7% of 60, icentia11k:p01102 5.0% of 60, icentia11k:p01199 5.0% of 60
+  fewest ventricular beats caught, by patient (10+ such beats): icentia11k:p00135 23.3% of 120, icentia11k:p01963 32.1% of 28, icentia11k:p01022 53.3% of 15, icentia11k:p01391 55.8% of 120, icentia11k:p01402 64.0% of 25
+  BAR A  ->  FAIL
+
+281 s

@@ -147,6 +147,8 @@ def main(argv=None) -> int:
     ap.add_argument("--lr", type=float, default=3e-3)
     ap.add_argument("--patience", type=int, default=8)
     ap.add_argument("--penalty", type=float, default=2.5)
+    ap.add_argument("--tremor", action="store_true",
+                    help="with --augment: also real tremor, training subjects only (data/tremor_bank.py)")
     ap.add_argument("--augment", action="store_true",
                     help="NSTDB noise, jitter and cutout on training batches")
     ap.add_argument("--extra-negatives", type=Path, default=None,
@@ -158,6 +160,8 @@ def main(argv=None) -> int:
     ap.add_argument("--device", default="auto")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args(argv)
+    if a.tremor and not a.augment:
+        ap.error("--tremor needs --augment")
 
     torch.manual_seed(a.seed)
     np.random.seed(a.seed)
@@ -213,8 +217,12 @@ def main(argv=None) -> int:
         from ..data.train_augment import (BANK_NAME, TrainAugment,
                                           load_noise_bank, split_bank)
         bank_train, _ = split_bank(load_noise_bank(a.cache / BANK_NAME))
-        aug = TrainAugment(bank_train, device, seed=a.seed)
-        print("augment     on (noise, jitter, cutout), training batches only")
+        tremor = None
+        if a.tremor:
+            from ..data.tremor_bank import BANK_NAME as TREMOR_BANK, load_bank
+            tremor = load_bank(a.cache / TREMOR_BANK, "train")
+        aug = TrainAugment(bank_train, device, seed=a.seed, tremor=tremor)
+        print(f"augment     on (noise, jitter, cutout{', tremor' if tremor else ''}), training batches only")
     print(f"floor       sensitivity >= {SENSITIVITY_FLOOR:.2f} "
           f"(AHA/AAMI for VF)\n")
 
@@ -234,7 +242,8 @@ def main(argv=None) -> int:
         for xb, yb in train_loader:
             xb, yb = xb.to(device), yb.to(device)
             if aug is not None:
-                xb = aug(xb)
+                xb = (aug(xb, tremor_ok=yb != SHOCKABLE_CLASSES.index(POSITIVE)) if aug.tremor is not None
+                      else aug(xb))
             opt.zero_grad()
             loss = crit(model(xb), yb)
             loss.backward()
@@ -278,7 +287,7 @@ def main(argv=None) -> int:
     ckpt = a.out / "shockable_net.pt"
     torch.save({"state_dict": best_state, "classes": list(SHOCKABLE_CLASSES),
                 "val_specificity": best_spec, "epoch": best_epoch,
-                "threshold": a.threshold, "augment": a.augment,
+                "threshold": a.threshold, "augment": a.augment, "tremor": bool(a.tremor),
                 "extra_negatives": str(a.extra_negatives) if a.extra_negatives else None,
                 "confirmation": tuple(CONFIRMATION["vf"])}, ckpt)
 

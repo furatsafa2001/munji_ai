@@ -603,6 +603,32 @@ def main() -> int:
     check("wide-baseline WCT, then the comparator rule in the same event: one WCT alert",
           kinds(out) == ["WCT"], str(kinds(out)))
 
+    print("\nSmall signal at patch-on (on_patch_template)\n")
+    dl = DecisionLayer()
+    a1 = dl.on_patch_template(30.0, 0.3)
+    check("a small template (0.3 mV) asks the patient to move the patch",
+          kinds(a1) == ["small_signal"] and a1[0].severity == "info"
+          and a1[0].evidence["audience"] == "patient" and a1[0].evidence["qrs_mv"] == 0.3)
+    a2 = dl.on_patch_template(400.0, 0.35)
+    check("still small after the move: the caregiver is told",
+          kinds(a2) == ["small_signal_persistent"] and a2[0].evidence["audience"] == "caregiver")
+    check("... once", dl.on_patch_template(800.0, 0.32) == [])
+    check("the doctor's report holds the size", dl.report()["patch_qrs_mv"] == 0.32
+          and dl.report()["small_signal"] is True)
+    check("no rate alert is turned off", kinds(dl.on_rate(900.0, rate(Finding("asystole", "critical", 7.0)),
+                                                         lead_off=False)) == ["asystole"])
+    dl = DecisionLayer()
+    check(f"{C.SMALL_QRS_MV} mV or more (Philips; EC13 0.5-5 mV): nothing",
+          dl.on_patch_template(30.0, C.SMALL_QRS_MV) == [] and dl.on_patch_template(40.0, 1.2) == []
+          and dl.report()["small_signal"] is False)
+    check("no template yet (None, NaN): nothing", dl.on_patch_template(10.0, None) == []
+          and dl.on_patch_template(20.0, float("nan")) == [] and dl.report()["patch_qrs_mv"] == 1.2)
+    dl = DecisionLayer()
+    dl.on_patch_template(30.0, 0.3)
+    dl.on_patch_template(400.0, 0.9)
+    check("moved and now normal: a later small template starts again with the patient",
+          kinds(dl.on_patch_template(5000.0, 0.2)) == ["small_signal"])
+
     print("\nCouplets and triplets (report only)\n")
     for n, bpm, want in ((2, 75, (1, 0, 0)), (3, 75, (0, 1, 0)), (3, 150, (0, 1, 1)), (4, 150, (0, 0, 1))):
         dl = DecisionLayer()
@@ -611,6 +637,139 @@ def main() -> int:
         got = (r["couplets"], r["triplets"], r["nsvt"])
         check(f"{n} PVCs in a row at {bpm} bpm: couplets, triplets, NSVT = {want}, no alert",
               got == want and out == [], str(got))
+
+    print("\nOwn-beat check before a VF/VT alert (off in the app: bar S failed)\n")
+    check("the check is off by default", DecisionLayer().cfg.own_beat_check is False and not C.OWN_BEAT_CHECK)
+    ON = DecisionConfig(own_beat_check=True)
+
+    def own_run(dl, until, p_of, beats_of, t0=2.5, step=2.5, win=5.0, **kw):
+        """ShockableNet windows every 2.5 s; each carries the beats inside it."""
+        out, te = [], t0 + win - 2.5
+        while te <= until + 1e-9:
+            out += dl.on_shockable(te, p_of(te), chaotic(), lead_off=False,
+                                   beats=[b for b in beats_of if te - win < b[0] <= te], **kw)
+            te += step
+        return out
+
+    def own(bpm, t0, t1, unlike=False, plaus=True):
+        n = int((t1 - t0) * bpm / 60.0)
+        return [(t0 + i * 60.0 / bpm, unlike, plaus) for i in range(n + 1) if t0 + i * 60.0 / bpm <= t1]
+
+    always = lambda te: 0.9 if te >= 30 else 0.1               # noqa: E731
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 120.0, always, own(75, 0, 130))
+    held = dl.report()["vfvt_held"]
+    check("tremor: ShockableNet positive for 90 s, own beats at 75 bpm all the while: no alert",
+          kinds(out) == [], str(kinds(out)))
+    check("... the episode is held once, with its evidence", len(held) == 1 and held[0][1]["own_beats"] >= 20
+          and held[0][1]["own_bpm"] < 150 and held[0][1]["own_max_gap"] <= 3.0, str(held))
+    req = dl.take_recording_requests()
+    check("... and its ECG is kept for the doctor", [r.reason for r in req] == ["VF/VT held: own beats"], str(req))
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 60.0, always, own(75, 0, 60, unlike=True))
+    check("beats unlike the template (VT): alert as before", kinds(out) == ["VF/VT"])
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 60.0, always, [])
+    check("no beats found (VF): alert as before", kinds(out) == ["VF/VT"])
+    dl = DecisionLayer(ON)
+    out = []
+    for i in range(1, 25):
+        out += dl.on_shockable(i * 2.5 + 2.5, 0.9, chaotic(), lead_off=False)
+    check("no beats sent (no template): alert as before", kinds(out) == ["VF/VT"])
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 60.0, lambda te: 0.9, own(75, 0, 60))
+    check("positive from the first window, so beats not yet seen over 17.5 s: no hold, alert",
+          kinds(out) == ["VF/VT"])
+    dl = DecisionLayer(ON)
+    beats = own(75, 0, 60)
+    out, te = [], 5.0
+    while te <= 60:
+        b = None if 37 < te < 41 else [x for x in beats if te - 5 < x[0] <= te]
+        out += dl.on_shockable(te, always(te), chaotic(), lead_off=False, beats=b)
+        te += 2.5
+    check("a window sent without beats inside the span: no hold, alert", kinds(out) == ["VF/VT"])
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 60.0, always, own(160, 0, 60))
+    check("own-shape beats at 160 bpm (150 or more: possibly shockable VT): alert", kinds(out) == ["VF/VT"])
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 60.0, always, own(75, 0, 32) + own(75, 36.5, 60))
+    check("a gap of over 3 s in the own beats inside the span: no hold, alert", kinds(out) == ["VF/VT"],
+          str(kinds(out)))
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 60.0, always, own(75, 0, 60, plaus=False))
+    check("own-shape beats of impossible size: no hold, alert", kinds(out) == ["VF/VT"])
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 60.0, always, sorted(own(75, 0, 60) + [(33.1, False, True)]))
+    check("to START a hold: one own interval of 0.3 s in the span (200 bpm for one beat), the mean still 80: "
+          "no hold, alert", kinds(out) == ["VF/VT"], str(kinds(out)))
+    check("the two-stage hold is off by default (bar S2 failed)", not C.OWN_BEAT_KEEP_MEDIAN
+          and DecisionLayer().cfg.own_beat_keep_median is False)
+    K = DecisionConfig(own_beat_check=True, own_beat_keep_median=True)
+    dl = DecisionLayer(K)
+    out = own_run(dl, 120.0, always, sorted(own(75, 0, 130) + [(49.9, False, True), (80.3, False, True)]))
+    check("to KEEP a hold: a false beat 0.3 s after a real one, twice, the median interval still 0.8 s: "
+          "still held, no alert", kinds(out) == [] and len(dl.vfvt_held) == 1, str(kinds(out)))
+    dl = DecisionLayer(DecisionConfig(own_beat_check=True, own_beat_keep_median=False))
+    out = own_run(dl, 120.0, always, sorted(own(75, 0, 130) + [(49.9, False, True)]))
+    check("... with one stage (every interval at every window), that false beat ends the hold: alert",
+          kinds(out) == ["VF/VT"], str(kinds(out)))
+    dl = DecisionLayer(K)
+    out = own_run(dl, 120.0, always, own(75, 0, 60) + own(180, 60.3, 130))
+    t_alert = out[0].t if out else None
+    check("held, then the own beats turn fast (180 bpm) at 60 s: the hold ends, alert",
+          kinds(out) == ["VF/VT"] and t_alert is not None and t_alert <= 72.5, f"alert at {t_alert}")
+    mixed = own(75, 0, 60)
+    t = 60.0
+    while t < 130:                                     # 3 short (0.35 s) for every 2 long (0.8 s) intervals
+        for d in (0.35, 0.35, 0.35, 0.8, 0.8):
+            t += d
+            mixed.append((t, False, True))
+    dl = DecisionLayer(K)
+    out = own_run(dl, 120.0, always, mixed)
+    check("held, then 60% of the own intervals fast: the median is fast, the hold ends, alert",
+          kinds(out) == ["VF/VT"], str(kinds(out)))
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 60.0, always, sorted(own(75, 0, 60) + [(t + 0.4, True, True) for t, _, _ in own(75, 0, 60)]))
+    check("as many other sharp peaks as own beats (half, not more): no hold, alert", kinds(out) == ["VF/VT"],
+          str(kinds(out)))
+    dl = DecisionLayer(ON)
+    extra = [(t + 0.4, True, True) for i, (t, _, _) in enumerate(own(75, 0, 60)) if i % 3 == 0]
+    out = own_run(dl, 60.0, always, sorted(own(75, 0, 60) + extra))
+    held = dl.report()["vfvt_held"]
+    check("one other peak for every three own beats (75% own): held, no alert", kinds(out) == [] and len(held) == 1,
+          str(kinds(out)))
+    check("... its evidence: own beats, all beats, their share and shortest interval",
+          held and held[0][1]["all_beats"] > held[0][1]["own_beats"] >= 20 and 0.7 < held[0][1]["own_share"] < 0.8
+          and abs(held[0][1]["own_min_rr"] - 0.8) < 1e-6, str(held[0][1] if held else None))
+    dl = DecisionLayer(DecisionConfig(own_beat_check=False))
+    out = own_run(dl, 60.0, always, own(75, 0, 60))
+    check("check switched off: alert as before", kinds(out) == ["VF/VT"])
+
+    dl = DecisionLayer(ON)
+    out = own_run(dl, 200.0, always, own(75, 0, 100))
+    t_alert = out[0].t if out else None
+    check("tremor, then real VF from 100 s (own beats stop): alert once they have been gone over 3 s",
+          kinds(out) == ["VF/VT"] and 103.0 < t_alert <= 107.5, f"alert at {t_alert}")
+    vf_from = lambda te: 0.9 if te >= 60 else 0.1             # noqa: E731
+    dl0, dl1 = DecisionLayer(DecisionConfig(own_beat_check=False)), DecisionLayer(ON)
+    a0 = own_run(dl0, 120.0, vf_from, own(75, 0, 57.5))
+    a1 = own_run(dl1, 120.0, vf_from, own(75, 0, 57.5))
+    check("VF straight out of sinus rhythm: the check adds no delay",
+          kinds(a1) == ["VF/VT"] and a0 and a1 and a1[0].t == a0[0].t, f"{a0[0].t if a0 else None} / "
+          f"{a1[0].t if a1 else None}")
+
+    dl = DecisionLayer(ON)
+    own_run(dl, 60.0, always, own(75, 0, 70))
+    out = []
+    for i in range(6):
+        out += dl.on_rhythm(62.5 + i * 2.5, (0.05, 0.9, 0.05))
+    check("a held VF/VT episode does not hold the AF alert", kinds(out) == ["AF/AFL"], str(kinds(out)))
+    out = run_rate(dl, [s_tachy] * 6, t0=62.5)
+    check("... nor the tachycardia warning", kinds(out) == ["sustained_tachycardia"], str(kinds(out)))
+    dl = DecisionLayer(ON)
+    own_run(dl, 20.0, always, own(75, 0, 25))
+    out = tfeed(dl, tstream([("unlike", 130, 100)], t0=20.0))
+    check("... nor a WCT alert from the comparator", kinds(out) == ["WCT"], str(kinds(out)))
 
     print("\n" + ("ALL CHECKS PASSED" if ok else "FAILURES ABOVE"))
     return 0 if ok else 1

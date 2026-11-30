@@ -1,0 +1,21 @@
+  ptbxl: 2000/19601 records, 2 s
+  ptbxl: 4000/19601 records, 4 s
+  ptbxl: 6000/19601 records, 5 s
+  ptbxl: 8000/19601 records, 7 s
+  ptbxl: 10000/19601 records, 8 s
+  ptbxl: 12000/19601 records, 10 s
+  ptbxl: 14000/19601 records, 11 s
+  ptbxl: 16000/19601 records, 13 s
+  ptbxl: 18000/19601 records, 14 s
+  ptbxl: 19601/19601 records, 15 s
+PTB-XL (fold 10 never read): 19601 read, 19431 with a template (92.8% the app's, the rest the matching median), 170 without
+  train: 17263; QRS >= 120 ms 1679, 110-119 1137, < 110 14447, no measure 0; CLBBB 402, CRBBB 427, ILBBB 61, IRBBB 888, IVCD 625, WPW 64, PACE 213, LAFB 1284, LPFB 139
+  val: 2168; QRS >= 120 ms 205, 110-119 132, < 110 1831, no measure 0; CLBBB 54, CRBBB 54, ILBBB 7, IRBBB 112, IVCD 77, WPW 7, PACE 26, LAFB 163, LPFB 18
+  -> data/cache/wide_templates_ptbxl.npz
+  chapman: 2000/6838 records, 2 s
+  chapman: 4000/6838 records, 4 s
+  chapman: 6000/6838 records, 5 s
+  chapman: 6838/6838 records, 6 s
+Chapman (val patients only): 6838 read, 6493 with a template (77.0% the app's, the rest the matching median), 345 without
+  val: 6493; normal 2920, LBBB_code 29, RBBB_code 98, IVB 103, WPW 9, VPE 3, VPB 50, AFIB 257, AFL 1093
+  -> data/cache/wide_templates_chapman.npz

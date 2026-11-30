@@ -1,0 +1,137 @@
+9,807 recordings from 199 patients (test split skipped), 4 at a time, template update ON
+  200/9,807 recordings, 101 s, about 81 min left
+  400/9,807 recordings, 197 s, about 77 min left
+  600/9,807 recordings, 286 s, about 73 min left
+  800/9,807 recordings, 379 s, about 71 min left
+  1,000/9,807 recordings, 470 s, about 69 min left
+  1,200/9,807 recordings, 563 s, about 67 min left
+  1,400/9,807 recordings, 656 s, about 66 min left
+  1,600/9,807 recordings, 739 s, about 63 min left
+  1,800/9,807 recordings, 833 s, about 62 min left
+  2,000/9,807 recordings, 927 s, about 60 min left
+  2,200/9,807 recordings, 1016 s, about 59 min left
+  2,400/9,807 recordings, 1105 s, about 57 min left
+  2,600/9,807 recordings, 1197 s, about 55 min left
+  2,800/9,807 recordings, 1289 s, about 54 min left
+  3,000/9,807 recordings, 1384 s, about 52 min left
+  3,200/9,807 recordings, 1481 s, about 51 min left
+  3,400/9,807 recordings, 1570 s, about 49 min left
+  3,600/9,807 recordings, 1659 s, about 48 min left
+  3,800/9,807 recordings, 1754 s, about 46 min left
+  4,000/9,807 recordings, 1840 s, about 45 min left
+  4,200/9,807 recordings, 1923 s, about 43 min left
+  4,400/9,807 recordings, 2015 s, about 41 min left
+  4,600/9,807 recordings, 2103 s, about 40 min left
+  4,800/9,807 recordings, 2191 s, about 38 min left
+  5,000/9,807 recordings, 2287 s, about 37 min left
+  5,200/9,807 recordings, 2373 s, about 35 min left
+  5,400/9,807 recordings, 2463 s, about 34 min left
+  5,600/9,807 recordings, 2551 s, about 32 min left
+  5,800/9,807 recordings, 2643 s, about 30 min left
+  6,000/9,807 recordings, 2727 s, about 29 min left
+  6,200/9,807 recordings, 2825 s, about 27 min left
+  6,400/9,807 recordings, 2914 s, about 26 min left
+  6,600/9,807 recordings, 3000 s, about 24 min left
+  6,800/9,807 recordings, 3093 s, about 23 min left
+  7,000/9,807 recordings, 3183 s, about 21 min left
+  7,200/9,807 recordings, 3272 s, about 20 min left
+  7,400/9,807 recordings, 3362 s, about 18 min left
+  7,600/9,807 recordings, 3460 s, about 17 min left
+  7,800/9,807 recordings, 3550 s, about 15 min left
+  8,000/9,807 recordings, 3629 s, about 14 min left
+  8,200/9,807 recordings, 3719 s, about 12 min left
+  8,400/9,807 recordings, 3814 s, about 11 min left
+  8,600/9,807 recordings, 3912 s, about 9 min left
+  8,800/9,807 recordings, 3998 s, about 8 min left
+  9,000/9,807 recordings, 4089 s, about 6 min left
+  9,200/9,807 recordings, 4176 s, about 5 min left
+  9,400/9,807 recordings, 4270 s, about 3 min left
+  9,600/9,807 recordings, 4373 s, about 2 min left
+  9,800/9,807 recordings, 4469 s, about 0 min left
+  9,807/9,807 recordings, 4471 s, about 0 min left
+
+ICENTIA11K daily life: 9,807 recordings from 199 patients, 11,426 h
+
+Labels per row (every label counted as false)
+    configuration                       labels  per 24 h  95% upper  patients
+1   label: no AF check                      11     0.023      0.041         6
+2   label: first run (neither)              42     0.088      0.119        10
+3   label: Lorenz, not RhythmNet             8     0.017      0.033         4
+4   label: Lorenz, as run before            29     0.061      0.087         8
+5   label: Lorenz, 150 within 30 s           6     0.013      0.027         4
+6   label: onset 150, slower before          4     0.008      0.022         4
+7   doctor report: SVT/AFL                 104     0.218      0.265        13
+8   doctor report: abrupt start or end      22     0.046      0.070         9
+
+Labels of 'label: onset 150, slower before': 4 (1 false:AF, 3 false:NSR)
+  p00065  p00065_s21       57:35  151 bpm, before 148, onset 18%, regular 40 ms, lz -0.08, false:AF; beats N 104
+  p00073  p00073_s11        4:50  156 bpm, before 147, onset 33%, regular 4 ms, lz -0.04, false:NSR; beats N 67
+  p00080  p00080_s27        6:10  150 bpm, before 150, onset 15%, regular 4 ms, lz -0.01, false:NSR; beats N 62
+  p00150  p00150_s11       21:45  173 bpm, before 134, onset 59%, regular 4 ms, lz -0.46, false:NSR; beats N 125
+
+DAILY LIFE, 'label: onset 150, slower before'
+  4 labels in 476.1 days: 0.008 per 24 h (95% upper 0.022)  ->  PASS (at most 0.29)
+
+Fast 'sinus' episodes from svt_runs (55): their onset on the annotated beats
+patient   record            start   dur  peak  drop100  reach  drop150  before  labelled by rows
+p00039    p00039_s05        40:00    60   155      36%    20s       1%     143  7
+p00057    p00057_s14        19:10    30   152        -    72s      -2%     152  2, 4
+p00057    p00057_s14        20:30    60   152        -    72s       2%     148  7
+p00057    p00057_s14        22:00    50   153        -    72s       3%     152  -
+p00057    p00057_s14        25:00    30   152        -    72s       3%     150  2, 4
+p00073    p00073_s01         1:00    30   153     -28%    21s       1%     145  7
+p00077    p00077_s19        42:10    30   153      10%    33s       2%     144  7
+p00077    p00077_s32      1:03:50    50   165       4%    22s       7%     150  -
+p00077    p00077_s33        16:40    40   174     -13%   128s       2%     140  7, 8
+p00077    p00077_s33        38:40    40   164      24%     0s      25%     169  7
+p00077    p00077_s33        41:10    50   163     -47%    79s       3%     144  -
+p00080    p00080_s08        18:20    40   156     -38%     7s       1%     130  -
+p00080    p00080_s08        28:40    60   172      15%     0s      32%     144  7
+p00080    p00080_s26        17:50    40   155      23%     1s       5%     142  -
+p00080    p00080_s26        21:30    30   150      -1%     0s      -1%     152  -
+p00080    p00080_s27         5:30    30   150     -33%     1s       1%     149  2, 4, 6, 7
+p00080    p00080_s27        16:30    60   155     -16%     5s       1%     146  -
+p00080    p00080_s27        17:40    30   150     -16%     5s       1%     153  -
+p00080    p00080_s27        19:50    30   150     -16%     5s       1%     144  7
+p00080    p00080_s27        20:30    40   153     -16%     5s       2%     147  7
+p00080    p00080_s27        24:00    50   155     -16%     5s      -2%     152  -
+p00080    p00080_s28         3:40    40   152      44%     3s       1%     160  7, 8
+p00080    p00080_s28         5:00    30   153     -13%    13s       0%     145  7
+p00080    p00080_s28         5:30    40   160     -13%    13s       1%     150  7
+p00080    p00080_s28         6:30    70   156     -13%    13s       1%     152  -
+p00080    p00080_s28        16:40    30   150      -8%    32s       2%     143  -
+p00080    p00080_s32        16:10    30   150      28%    10s       3%     130  -
+p00140    p00140_s42         3:10    30   153     -28%    28s       3%     134  -
+p00140    p00140_s42        19:50    40   172     -19%     4s      -7%     170  -
+p00140    p00140_s44         3:50    40   153        -   201s       1%     149  -
+p00140    p00140_s44         4:20    40   155        -   201s       1%     149  -
+p00140    p00140_s44         9:50    40   153     -34%     3s       0%     153  -
+p00140    p00140_s44        17:30    90   155     -34%     3s       1%     144  -
+p00140    p00140_s44        22:00    50   160     -34%     3s       3%     144  -
+p00189    p00189_s10        17:30    30   160     -11%   175s       2%     144  7
+p00189    p00189_s10        39:20    30   153     -28%    72s       1%     147  7
+p00189    p00189_s10        40:50    30   165     -28%    72s       0%     146  7
+p00189    p00189_s10        54:30    50   153     -11%    49s       1%     143  7
+p00189    p00189_s10      1:00:30    30   156     -11%    49s       1%     146  7
+p00189    p00189_s10      1:02:10    40   155     -11%    49s       1%     147  7
+p00189    p00189_s44        23:00    30   163     -51%     0s      -2%     161  -
+p00189    p00189_s44        28:20    40   153     -15%     0s       1%     152  2, 4, 7
+p00189    p00189_s44        34:50    40   156     -14%    32s       1%     146  7
+p00189    p00189_s44        35:40    30   160     -14%    32s       0%     147  7
+p00189    p00189_s44        46:30    30   160     -48%     6s       2%     147  7
+p00189    p00189_s44        47:20    30   158     -48%     6s       0%     160  -
+p00189    p00189_s44        48:20    60   160     -48%     6s       1%     152  -
+p00189    p00189_s44        51:40    90   176     -48%     6s       3%     161  -
+p00189    p00189_s44        58:30    50   160     -48%     6s       1%     140  7
+p00189    p00189_s44      1:00:50    80   158     -48%     6s       1%     149  7
+p00189    p00189_s44      1:02:20    40   160     -48%     6s       0%     149  -
+p00189    p00189_s44      1:02:50    30   156     -48%     6s       0%     149  -
+p00189    p00189_s44      1:03:40    50   160     -48%     6s       0%     149  -
+p00189    p00189_s44      1:09:00    30   156      39%     0s       1%     144  7
+p00218    p00218_s19        59:00    50   155     -45%     1s      14%     136  1, 3, 5, 7, 8
+(drop100 / drop150: the cycle-length drop at the start of the run over 100 / over 150 that holds the
+ episode, 9% or more is abrupt; reach: seconds from the 100 run's start to 150; before: the annotated 30 s
+ rate before the 150 run. 8 of 55 started abruptly over 100: those are worth a look as SVT
+ marked as normal beats; a gradual start is the sinus rhythm of effort)
+
+4473 s

@@ -2,7 +2,8 @@
 
     from munji_ai.decision.decision_layer import DecisionLayer
     dl = DecisionLayer()
-    alerts = dl.on_shockable(t, p_shockable, rate_report, lead_off=False)
+    alerts = dl.on_shockable(t, p_shockable, rate_report, lead_off=False,
+                             beats=[(time_s, unlike, plausible), ...])   # own-beat check
     # call on_shockable before on_rate for the same window
     alerts = dl.on_rhythm(t, (p_nsr, p_af, p_other), usable=True, lead_off=False)
     alerts = dl.on_rate(t, rate_report, usable=True, lead_off=False, complete=True)
@@ -10,6 +11,7 @@
     alerts = dl.on_fast_narrow(tracker.push(chunk), usable=True, lead_off=False)
     alerts = dl.on_template_beats(t, [(time_s, unlike, plausible), ...], usable=True)
     dl.set_baseline(wide=True, p_wide=0.93)   # once per patch, from the wide-baseline model
+    alerts = dl.on_patch_template(t, qrs_mv)  # each patch-on template: its QRS size (mV)
     summary = dl.report()            # AF burden and counts for the doctor's PDF
     saves = dl.take_recording_requests()   # ECG strips the app should keep
 
@@ -47,6 +49,28 @@ Shockable (ShockableNet, every 2.5 s)
     artifact-free criteria discarded about 60% of genuine VF windows: VF looks
     like poor signal. Electrode lead-off does silence it, because a detached
     patch cannot show anything.
+
+    Own-beat check (config.OWN_BEAT_CHECK; docs/own_beat_check.md,
+    docs/notch_sign.md). The app sends, with each window, its beats:
+    (time, unlike, plausible). The source (config.OWN_BEAT_SOURCE) is the
+    notch sign (rules/notch_sign.py: the sharp peaks under the artifact,
+    alike or unlike the patch-on template in the 15-40 Hz band); the first
+    source, the template comparator, failed bar S. When the episode is
+    confirmed, the alert is held if the patient's own beats (alike, of a
+    possible size) kept coming through the 17.5 s that confirmed it: no gap
+    over 3 s, every interval over 0.4 s (under 150 bpm), more than half of
+    the beats sent, and beats sent with every window of those
+    17.5 s. Once held, the same at every positive window, except that the
+    median interval, not every one, must be over 0.4 s (two stages:
+    config.OWN_BEAT_KEEP_MEDIAN). In VF there are no organised QRS
+    complexes; in VT that needs a shock the rate is 150 or more. Tremor and
+    other artifact sit on top of a heart still beating, which is what
+    wearable defibrillators check against their baseline. A held episode is
+    checked again at every positive window and alerts as soon as the check
+    fails; it is logged (vfvt_held) and its ECG kept. Without beats, nothing
+    is held. A held episode holds no other alert: AF, rate warnings and WCT
+    go on as usual (the SVT name stays held while ShockableNet sees danger,
+    as before).
 
 AF (RhythmNet, every 15 s)
     A window is AF at P(AF) >= 0.60; an alert needs 4 AF windows in the last 6
@@ -212,6 +236,15 @@ Lead-off
     4 lead-off windows in the last 6 raise one "check the patch" notice per
     episode.
 
+Small signal (on_patch_template; docs/small_qrs.md)
+    The patient's QRS on the patch-on template under 0.5 mV
+    (config.SMALL_QRS_MV; Philips recommends over 0.5 mV for arrhythmia
+    monitoring, EC13 counts 0.5 to 5 mV) makes the rate less reliable: the 5
+    of 20 Icentia11k patients under it raised 84 of 105 false rate alerts.
+    The first small template asks the patient to move the patch
+    ("small_signal"); if the next one is small too, the caregiver is told
+    once ("small_signal_persistent"). No alert is turned off.
+
 The client's list (MUNJI AI Abnormalities, CM5) and what this layer does
     ST elevation / depression, T-wave changes    out of scope (agreed with the client)
     Suspected AV block                           out of scope (agreed); a slow rate alerts
@@ -228,7 +261,8 @@ The client's list (MUNJI AI Abnormalities, CM5) and what this layer does
     Wide-complex tachycardia                     "WCT" (possible VT): critical
     PVCs, couplets / triplets, bigeminy /        doctor's report
       trigeminy, PACs
-    Artifact                                     the quality gate, the size check, "check the patch"
+    Artifact                                     the quality gate, the size check, "check the patch",
+                                                 the small-signal notice
 """
 
 from __future__ import annotations
@@ -258,6 +292,8 @@ class DecisionConfig:
     ventricular_hold: tuple = ("fast_narrow",)
     rate_episode_end: int = 6             # windows without the finding that close an episode
     vfvt_naming: bool = C.VFVT_NAMING_ENABLED
+    own_beat_check: bool = C.OWN_BEAT_CHECK
+    own_beat_keep_median: bool = C.OWN_BEAT_KEEP_MEDIAN
 
 
 @dataclass
@@ -337,6 +373,12 @@ class DecisionLayer:
         c = self.cfg
         self._shock = _Episode(c.shock_rule, c.shock_episode_end)
         self._shock_recent: deque = deque(maxlen=c.shock_rule[1])
+        self._shock_alerted = False           # this episode's alert was sent
+        self._shock_held = False              # this episode is held by the own-beat check
+        self._own: deque = deque()            # (t, unlike, plausible) sent with shockable windows
+        self._own_last = -np.inf
+        self._own_since = None                # beats sent with every window since this time
+        self.vfvt_held: list = []             # (t, evidence), one per held episode
         self._af = _Episode(c.af_rule, c.af_episode_end)
         self._lead = _Episode(c.lead_off_rule, c.shock_episode_end)
         self._rate: dict = {}
@@ -379,27 +421,98 @@ class DecisionLayer:
         # the patient's own beat, from the wide-baseline model (None: not known yet)
         self.baseline_wide = None
         self.baseline_p = None
+        # the patient's QRS size on this patch's template (on_patch_template)
+        self.patch_qrs_mv = None
+        self._small_tries = 0
         self.runs = {"couplets": 0, "triplets": 0}
 
     # ---------------------------------------------------------------- inputs
     def on_shockable(self, t: float, p_shockable: float, rate=None,
-                     usable: bool = True, lead_off: bool | None = None) -> list[Alert]:
+                     usable: bool = True, lead_off: bool | None = None,
+                     beats=None) -> list[Alert]:
+        """One ShockableNet window ending at t. beats: the detector's beats in
+        this window, [(time_s, unlike, plausible)] as on_template_beats takes
+        them, for the own-beat check; None when there is no template."""
         out = []
         if self._lead.step(lead_off is True):
             out.append(Alert(t, "check_patch", "info", "device",
                              "the patch seems detached; press it back on"))
+        if beats is None:
+            self._own_since = None                            # a window without beats: start again
+        else:
+            if self._own_since is None:
+                self._own_since = t - C.WINDOW_SEC["shockable"]
+            for bt, un, pl in sorted((float(b[0]), bool(b[1]), bool(b[2])) for b in beats):
+                if bt > self._own_last + C.BEAT_DEDUP_SEC:
+                    self._own.append((bt, un, pl))
+                    self._own_last = bt
+        while self._own and self._own[0][0] < t - 2 * self._own_span():
+            self._own.popleft()
         silenced = lead_off is True or (self.cfg.gate_shockable_on_quality and not usable)
         positive = (not silenced) and p_shockable >= self.cfg.shock_threshold
         self._shock_recent.append(positive)
-        if self._shock.step(positive):
-            bpm = getattr(rate, "bpm", float("nan")) if rate is not None else float("nan")
-            guess = self._vfvt_guess(t)
-            name = guess if self.cfg.vfvt_naming else "VF/VT"
-            out.append(Alert(t, name, "critical", "shockable", VFVT_DETAIL[name],
-                             {"p_shockable": float(p_shockable),
-                              "bpm": float(bpm) if np.isfinite(bpm) else None,
-                              "shadow_name": guess}))
+        started = self._shock.step(positive)
+        if not self._shock.active:
+            self._shock_alerted = self._shock_held = False
+        if started or (self._shock_held and positive):
+            hold, ev = self._own_beat_hold(t, keep=self._shock_held) if self.cfg.own_beat_check else (False, {})
+            if hold:
+                if not self._shock_held:                      # once per held episode
+                    self._shock_held = True
+                    ev["p_shockable"] = float(p_shockable)
+                    req = self._keep_ecg(t, "VF/VT held: own beats")
+                    ev["save_ecg"] = {"start": req.start, "end": req.end}
+                    self.vfvt_held.append((t, ev))
+            else:
+                self._shock_held = False
+                self._shock_alerted = True
+                bpm = getattr(rate, "bpm", float("nan")) if rate is not None else float("nan")
+                guess = self._vfvt_guess(t)
+                name = guess if self.cfg.vfvt_naming else "VF/VT"
+                out.append(Alert(t, name, "critical", "shockable", VFVT_DETAIL[name],
+                                 {"p_shockable": float(p_shockable),
+                                  "bpm": float(bpm) if np.isfinite(bpm) else None,
+                                  "shadow_name": guess, **ev}))
         return self._emit(out)
+
+    def _own_span(self) -> float:
+        """The seconds the confirming windows cover: 5 s + (M - 1) x 2.5 s."""
+        return C.WINDOW_SEC["shockable"] + (self.cfg.shock_rule[1] - 1) * C.WINDOW_STRIDE_SEC["shockable"]
+
+    def _own_beat_hold(self, t: float, keep: bool = False) -> tuple:
+        """(hold, evidence): did the patient's own beats keep coming through
+        the windows that confirmed the episode? All of: beats sent with every
+        window of the span; own beats with no gap over OWN_BEAT_MAX_GAP_SEC
+        from its start to its end; every interval between them over
+        60 / OWN_BEAT_MAX_BPM s (each beat under 150 bpm, not only their
+        mean, so VT of which some beats look like the patient's own cannot
+        pass for slow); and more than OWN_BEAT_MIN_SHARE of all the beats
+        sent in the span.
+
+        keep: the episode is already held (config.OWN_BEAT_KEEP_MEDIAN): the
+        rate rule is then their median interval over 60 / OWN_BEAT_MAX_BPM s,
+        so one false beat next to a real one does not end the hold, while a
+        rhythm with half or more of its intervals fast still does."""
+        lo = t - self._own_span()
+        inside = [(bt, un, pl) for bt, un, pl in self._own if lo < bt <= t]
+        own = [bt for bt, un, pl in inside if not un and pl]
+        ev = {"own_beats": len(own), "all_beats": len(inside)}
+        if self._own_since is None or self._own_since > lo + 1e-9 or len(own) < 2:
+            return False, ev                                  # beats not seen over the whole span
+        rr = np.diff(own)
+        gap = float(np.max(np.diff([lo] + own + [t])))
+        share = len(own) / len(inside)
+        median_stage = keep and self.cfg.own_beat_keep_median
+        ev.update(own_bpm=float(60.0 * (len(own) - 1) / (own[-1] - own[0])), own_max_gap=gap,
+                  own_min_rr=float(np.min(rr)), own_median_rr=float(np.median(rr)), own_share=float(share),
+                  stage="keep" if median_stage else "start")
+        rr_used = float(np.median(rr)) if median_stage else float(np.min(rr))
+        return (gap <= C.OWN_BEAT_MAX_GAP_SEC and rr_used > 60.0 / C.OWN_BEAT_MAX_BPM
+                and share > C.OWN_BEAT_MIN_SHARE), ev
+
+    def _shock_alert_open(self) -> bool:
+        """A VF/VT alert was sent and its episode is still open."""
+        return self._shock.active and self._shock_alerted
 
     def on_rhythm(self, t: float, probs, usable: bool = True,
                   lead_off: bool | None = None) -> list[Alert]:
@@ -413,7 +526,7 @@ class DecisionLayer:
         self.other_windows += int(not is_af and p_other >= max(p_nsr, p_af))
         out = []
         if self._af.step(is_af):
-            if self._shock.active or self._vt_active:     # same event: VF/VT or WCT sent
+            if self._shock_alert_open() or self._vt_active:   # same event: VF/VT or WCT sent
                 return []
             if t - self._last_af_alert >= self.cfg.af_realert_s:
                 self._last_af_alert = t
@@ -477,7 +590,7 @@ class DecisionLayer:
                 continue
             self._rate_level[family] = f.notify
             severity = NOTIFY_SEVERITY[f.notify]
-            if (self._shock.active or self._vt_active) and severity != "critical":
+            if (self._shock_alert_open() or self._vt_active) and severity != "critical":
                 continue
             out.append(Alert(t, f.kind, severity, "rate", f.detail,
                              {"value": float(f.value), "notify": f.notify}))
@@ -561,6 +674,37 @@ class DecisionLayer:
         self.baseline_wide = bool(wide)
         self.baseline_p = None if p_wide is None else float(p_wide)
 
+    def on_patch_template(self, t: float, qrs_mv: float | None) -> list[Alert]:
+        """The patient's QRS size, peak to valley in mV, on a template the app
+        has just made for this patch (template_pairs.patient_qrs_mv): at
+        patch-on, and again after the patient moves the patch (a moved patch
+        is a new patch-on: the app makes every template again).
+
+        Under config.SMALL_QRS_MV the signal is small. The first small template
+        asks the patient to move the patch ("small_signal", for the patient);
+        when the next is small too, the caregiver is told once
+        ("small_signal_persistent", for the caregiver). A template of normal
+        size starts the count again. It turns no alert off. None (no template
+        yet): nothing.
+        """
+        if qrs_mv is None or not np.isfinite(qrs_mv):
+            return []
+        self.patch_qrs_mv = float(qrs_mv)
+        if qrs_mv >= C.SMALL_QRS_MV:
+            self._small_tries = 0
+            return []
+        self._small_tries += 1
+        ev = {"qrs_mv": round(float(qrs_mv), 3), "limit_mv": C.SMALL_QRS_MV, "try": self._small_tries}
+        if self._small_tries == 1:
+            return self._emit([Alert(t, "small_signal", "info", "device",
+                                     "the heartbeat signal is small; move the patch to its place "
+                                     "and press it on firmly", {**ev, "audience": "patient"})])
+        if self._small_tries == C.SMALL_QRS_TRIES:
+            return self._emit([Alert(t, "small_signal_persistent", "info", "device",
+                                     "the heartbeat signal stays small; heart-rate alerts are less "
+                                     "reliable for this patient", {**ev, "audience": "caregiver"})])
+        return []
+
     def on_template_beats(self, t: float, beats, usable: bool = True,
                           lead_off: bool | None = None) -> list[Alert]:
         """Comparator verdicts: [(time_s, unlike, plausible)] for the detector's
@@ -605,7 +749,7 @@ class DecisionLayer:
     def _possible_vt_open(self) -> bool:
         """ShockableNet saw danger, or a WCT episode is open that is not the
         tracker's own (wide baseline): then the tracker's events are held."""
-        return (self._shock.active or any(self._shock_recent)
+        return (self._shock_alert_open() or any(self._shock_recent)
                 or (self._vt_active and self._vt_source != "baseline"))
 
     def _tachy_told(self) -> bool:
@@ -710,7 +854,7 @@ class DecisionLayer:
             if not self._vt_active:
                 self._vt_active = True
                 self._vt_source = source
-                if not self._shock.active:          # rule: one alert per event
+                if not self._shock_alert_open():    # rule: one alert per event
                     if source == "template":
                         out.append(Alert(t, "WCT", "critical", "template",
                                          "wide-complex tachycardia, possible VT: beats unlike "
@@ -741,9 +885,9 @@ class DecisionLayer:
         return "VT" if best >= C.VT_MIN_BEATS else "VF/VT"
 
     def ventricular_activity(self) -> bool:
-        """ShockableNet saw danger recently, its episode is still open, or a
+        """ShockableNet saw danger recently, its alert is still open, or a
         WCT episode is open."""
-        return self._shock.active or any(self._shock_recent) or self._vt_active
+        return self._shock_alert_open() or any(self._shock_recent) or self._vt_active
 
     # --------------------------------------------------------------- outputs
     def report(self) -> dict:
@@ -763,6 +907,8 @@ class DecisionLayer:
                 "couplets": self.runs["couplets"],
                 "triplets": self.runs["triplets"],
                 "baseline_wide": self.baseline_wide,
+                "patch_qrs_mv": self.patch_qrs_mv,
+                "small_signal": bool(self.patch_qrs_mv is not None and self.patch_qrs_mv < C.SMALL_QRS_MV),
                 "nsvt_runs": list(self.nsvt),
                 "long_vt_runs": list(self.long_runs),
                 "bigeminy_episodes": self.patterns["bigeminy"],
@@ -770,6 +916,7 @@ class DecisionLayer:
                 "recording_requests": [(r.t, r.start, r.end, r.reason, r.shadow_name)
                                        for r in self.recording_requests],
                 "fast_narrow": self._fast_narrow_report(),
+                "vfvt_held": [(t, dict(ev)) for t, ev in self.vfvt_held],
                 "alerts": [(a.t, a.kind, a.severity) for a in self.alerts]}
 
     def _fast_narrow_report(self) -> dict:

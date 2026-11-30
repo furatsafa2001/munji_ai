@@ -1,0 +1,39 @@
+labels aha-window-v1: VT at 150 bpm or more shockable, slower VT and fine VF (under 200 uV) left out, one rhythm per window
+
+1. EC13 VT test waveforms: the rate at half, normal and double size
+   record       size  should  autocorr        range  detector
+   aami4a         1x     206     197.4      197-200     197.4
+   aami4a_d     half     206     197.4      197-200     197.4
+   aami4a_h   double     206     197.4      197-200     197.4   (detector: no rate in 1 of 3 40 s windows)
+   aami4b         1x     195     192.3      192-195     187.5
+   aami4b_d     half     195     192.3      192-195     185.2
+   aami4b_h   double     195     192.3      192-195     187.5
+   Pass: the autocorrelation column within 5% of 'should' at every size. The detector
+   column is the rate engine on its 40 s windows, shown for the rate engine's sake.
+
+2. Cardiologist labels (ECG Fragment Database) against the rate band
+   found in our VFDB copy: 472 of 474 fragments (median best correlation 0.99)
+   how the name's seconds map to VFDB time: x1.44 at 250 Hz, channel 0: 445, x1.44 at 250 Hz, channel 1: 23, x1.00 at 250 Hz, channel 0: 2, x0.69 at 250 Hz, channel 0: 2
+   skipped: test split 114, not found in VFDB (best correlation under 0.8) 2, at the record's edge 1
+   cardiologist      n       150+    100-150       <100  irregular  median bpm   VFDB label (most common)
+   VF              162        45%         2%         4%        49%         224   VF 102, VT 60
+   N                68         0%        21%        63%        16%          95   NSR 53, OTHER 10
+   VTHR             58        48%        36%         2%        14%         154   VT 40, VF 14
+   VFL              44        98%         2%         0%         0%         211   VT 30, VF 14
+   HGEA             37         0%         3%         0%        97%         138   OTHER 25, NSR 12
+   AFIB             20         0%         0%        25%        75%          66   AF 20
+   NE               19         0%         0%         5%        95%          75   NSR 12, OTHER 4
+   VTTDP            19        37%         5%         5%        53%         158   VT 18, VF 1
+   SVTA             18         6%        50%        22%        22%         103   SVT 8, NSR 6
+   B                 8         0%         0%         0%       100%           -   BIGEMINY 7, SVT 1
+   BI                6         0%        17%        67%        17%          55   NSR 6
+   VER               6         0%         0%         0%       100%           -   OTHER 6
+   NOD               4         0%         0%        50%        50%          53   OTHER 3, NSR 1
+   BBB               2         0%       100%         0%         0%         105   NSR 2
+   VTHR high-rate VT, VTLR low-rate VT, VTTdP torsade de pointes, VFL flutter, VF fibrillation;
+   the rest are not ventricular arrhythmias. Bands come from our autocorrelation rate.
+   What the cache would do with each cardiologist class (our label for the window):
+     VF      162: VF 99, VT_FAST 36, VT_IRREGULAR 21, transition 4, VT_SLOW 2
+     VTHR     58: VT_SLOW 21, transition 13, VT_FAST 12, VF 10, OTHER 2
+     VFL      44: VT_FAST 28, VF 14, VT_SLOW 1, transition 1
+     VTTDP    19: VT_IRREGULAR 10, VT_FAST 5, VT_SLOW 2, VF 1, transition 1

@@ -1,0 +1,34 @@
+comparator checkpoints/template_comparator/template_comparator.pt (epoch 10, threshold 0.771); beat model checkpoints/beat_segmenter.pt (epoch 12); device mps
+val: 255 patients, 39346 beats
+  50/755 records, 21 s
+  100/755 records, 41 s
+  150/755 records, 61 s
+  200/755 records, 81 s
+  250/755 records, 101 s
+  300/755 records, 121 s
+  350/755 records, 141 s
+  400/755 records, 161 s
+  450/755 records, 181 s
+  500/755 records, 202 s
+  550/755 records, 222 s
+  600/755 records, 252 s
+  650/755 records, 272 s
+  700/755 records, 292 s
+  750/755 records, 312 s
+  755/755 records, 314 s
+
+BAR A WITH TIMING, Icentia11k val (threshold 0.771; third look at this val set)
+                                                          comparator            beat model              combined  current rule
+  normal beats called ventricular                    0.45% (0.2-0.9)       0.21% (0.1-0.3)       0.44% (0.2-0.9)        10.95%
+  normal beats at 100 bpm or more                    0.51% (0.3-0.8)       0.45% (0.2-0.8)       0.49% (0.2-0.8)         6.18%
+  supraventricular beats called ventricular         9.16% (5.3-13.4)     12.29% (7.9-17.0)     12.79% (8.2-17.7)        13.57%
+  ventricular beats caught                        88.55% (82.7-93.3)    91.49% (87.4-95.2)    91.57% (87.4-95.1)        49.36%
+  combined, normal beats called ventricular: 0.44% (at most 1%)  ->  PASS
+  combined, normal beats at 100 bpm or more: 0.49% (at most 2%)  ->  PASS
+  combined, supraventricular beats called ventricular: 12.79% (at most 5%)  ->  FAIL
+  combined against the current rule: 91.6% of ventricular beats caught against 49.4%, normal beats 0.44% against 10.95%  ->  PASS
+  beats judged by timing (both neighbours like the patient's own): N 96%, N_fast 96%, S 96%, V 92%
+  beat model found no beat at the peak: 0.4%
+  BAR A (combined)  ->  FAIL
+
+315 s

@@ -1,0 +1,63 @@
+fit 12902 templates (1345 wide), tune 3224 (334 wide); 56617 parameters; device mps
+  epoch  1: loss 0.6060; tune: loss 0.4449, AUROC 0.9710, threshold 0.536, narrow called narrow 83.7%, 3 s
+  epoch  2: loss 0.4550; tune: loss 0.3364, AUROC 0.9732, threshold 0.597, narrow called narrow 88.0%, 1 s
+  epoch  3: loss 0.3888; tune: loss 0.1647, AUROC 0.9784, threshold 0.296, narrow called narrow 90.8%, 1 s
+  epoch  4: loss 0.3802; tune: loss 0.2059, AUROC 0.9801, threshold 0.531, narrow called narrow 91.9%, 1 s
+  epoch  5: loss 0.3400; tune: loss 0.1071, AUROC 0.9826, threshold 0.172, narrow called narrow 92.0%, 1 s
+  epoch  6: loss 0.3232; tune: loss 0.1408, AUROC 0.9862, threshold 0.540, narrow called narrow 96.2%, 1 s
+  epoch  7: loss 0.3213; tune: loss 0.1157, AUROC 0.9871, threshold 0.416, narrow called narrow 95.2%, 1 s
+  epoch  8: loss 0.3012; tune: loss 0.0940, AUROC 0.9874, threshold 0.275, narrow called narrow 95.2%, 1 s
+  epoch  9: loss 0.2929; tune: loss 0.1140, AUROC 0.9855, threshold 0.374, narrow called narrow 94.3%, 1 s
+  epoch 10: loss 0.2934; tune: loss 0.1249, AUROC 0.9830, threshold 0.399, narrow called narrow 94.5%, 1 s
+  epoch 11: loss 0.2706; tune: loss 0.1363, AUROC 0.9869, threshold 0.600, narrow called narrow 96.1%, 1 s
+  epoch 12: loss 0.2620; tune: loss 0.0993, AUROC 0.9877, threshold 0.332, narrow called narrow 95.3%, 1 s
+  epoch 13: loss 0.2673; tune: loss 0.1454, AUROC 0.9889, threshold 0.671, narrow called narrow 96.6%, 1 s
+  epoch 14: loss 0.2679; tune: loss 0.1555, AUROC 0.9851, threshold 0.519, narrow called narrow 95.2%, 1 s
+  epoch 15: loss 0.2610; tune: loss 0.0948, AUROC 0.9893, threshold 0.406, narrow called narrow 96.2%, 1 s
+  epoch 16: loss 0.2593; tune: loss 0.1486, AUROC 0.9896, threshold 0.525, narrow called narrow 95.0%, 1 s
+  epoch 17: loss 0.2429; tune: loss 0.0893, AUROC 0.9891, threshold 0.404, narrow called narrow 96.4%, 1 s
+  epoch 18: loss 0.2490; tune: loss 0.0943, AUROC 0.9902, threshold 0.461, narrow called narrow 96.7%, 1 s
+  epoch 19: loss 0.2578; tune: loss 0.0819, AUROC 0.9904, threshold 0.346, narrow called narrow 96.1%, 1 s
+  epoch 20: loss 0.2531; tune: loss 0.1239, AUROC 0.9896, threshold 0.586, narrow called narrow 96.1%, 1 s
+  epoch 21: loss 0.2397; tune: loss 0.0999, AUROC 0.9892, threshold 0.495, narrow called narrow 96.7%, 1 s
+  epoch 22: loss 0.2427; tune: loss 0.0715, AUROC 0.9897, threshold 0.238, narrow called narrow 96.3%, 1 s
+  epoch 23: loss 0.2420; tune: loss 0.1155, AUROC 0.9905, threshold 0.547, narrow called narrow 96.8%, 1 s
+  epoch 24: loss 0.2319; tune: loss 0.0995, AUROC 0.9904, threshold 0.542, narrow called narrow 97.0%, 1 s
+  epoch 25: loss 0.2299; tune: loss 0.1253, AUROC 0.9898, threshold 0.603, narrow called narrow 96.3%, 1 s
+  epoch 26: loss 0.2157; tune: loss 0.0993, AUROC 0.9906, threshold 0.463, narrow called narrow 96.2%, 1 s
+  epoch 27: loss 0.2206; tune: loss 0.1150, AUROC 0.9912, threshold 0.566, narrow called narrow 96.6%, 1 s
+  epoch 28: loss 0.2214; tune: loss 0.0717, AUROC 0.9905, threshold 0.332, narrow called narrow 97.0%, 1 s
+  epoch 29: loss 0.2146; tune: loss 0.0901, AUROC 0.9910, threshold 0.556, narrow called narrow 97.6%, 1 s
+  epoch 30: loss 0.2204; tune: loss 0.0860, AUROC 0.9908, threshold 0.430, narrow called narrow 96.8%, 1 s
+  epoch 31: loss 0.2052; tune: loss 0.0976, AUROC 0.9900, threshold 0.431, narrow called narrow 96.4%, 1 s
+  epoch 32: loss 0.2139; tune: loss 0.1095, AUROC 0.9904, threshold 0.501, narrow called narrow 96.1%, 1 s
+  epoch 33: loss 0.2075; tune: loss 0.0785, AUROC 0.9909, threshold 0.364, narrow called narrow 97.0%, 1 s
+  epoch 34: loss 0.2175; tune: loss 0.1008, AUROC 0.9905, threshold 0.430, narrow called narrow 95.6%, 1 s
+  epoch 35: loss 0.2132; tune: loss 0.0935, AUROC 0.9908, threshold 0.404, narrow called narrow 96.1%, 1 s
+kept epoch 27: tune AUROC 0.9912, threshold 0.566 (95% of tune's wide called wide), tune narrow called narrow 96.6%  ->  checkpoints/wide_baseline/wide_baseline.pt
+
+BAR W, PTB-XL fold 9: 1934 patients never trained or tuned on (threshold 0.566 from tune)
+  wide (global QRS 120 ms or more) called wide          94.63% (91.5-97.5), n 205  (at least 90%)  ->  PASS
+  narrow (global QRS under 110 ms) called narrow        96.40% (95.5-97.3), n 1831  (at least 95%)  ->  PASS
+  complete LBBB (cardiologists) called wide             98.15% (93.9-100.0), n 54  (at least 95%)  ->  PASS
+  complete RBBB (cardiologists) called wide             96.30% (90.4-100.0), n 54  (at least 95%)  ->  PASS
+  global QRS 110 to 119 ms called wide                  56.06% (47.7-64.6), n 132  (reported)
+  IRBBB called wide                                     31.25% (22.6-40.2), n 112  (reported)
+  ILBBB called wide                                     85.71% (57.1-100.0), n 7  (reported)
+  IVCD called wide                                      44.16% (32.5-54.6), n 77  (reported)
+  PACE called wide                                      92.31% (80.8-100.0), n 26  (reported)
+  WPW called wide                                       57.14% (28.6-85.7), n 7  (reported)
+  LAFB called wide                                      34.97% (27.6-42.8), n 163  (reported)
+  LPFB called wide                                      72.22% (46.6-95.0), n 18  (reported)
+  pacemaker signal pattern (PTB-XL metadata) called wide  92.00% (79.2-100.0), n 25  (reported)
+  AUROC (wide against narrow): 0.9864
+  BAR W  ->  PASS
+
+BAR X, Chapman val (external): 6493 ECGs
+  normal ECGs (sinus rhythms, no other code) called narrow  98.42% (98.0-98.8), n 2920  (at least 90%)  ->  PASS
+  RBBB_code called wide (code mixes, see docs)          88.78% (82.7-94.9), n 98  (reported)
+  LBBB_code called wide (code mixes, see docs)          75.86% (58.6-89.7), n 29  (reported)
+  IVB called wide (code mixes, see docs)                27.18% (19.4-35.9), n 103  (reported)
+  WPW called wide (code mixes, see docs)                55.56% (22.2-88.9), n 9  (reported)
+  VPE called wide (code mixes, see docs)                33.33% (0.0-100.0), n 3  (reported)
+  BAR X  ->  PASS

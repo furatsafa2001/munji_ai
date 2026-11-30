@@ -340,7 +340,10 @@ class Gate:
 
 
 def evaluate_record(sig: np.ndarray, beats: np.ndarray, missing: np.ndarray,
-                    acc: dict, record: str = "", p_block=None) -> None:
+                    acc: dict, record: str = "", p_block=None, ref_amp_mv: float | None = None) -> None:
+    """ref_amp_mv: the patient's QRS size from the patch-on template, as the
+    app passes it to the rate engine (template_pairs.patient_qrs_mv); None:
+    without it."""
     win = int(C.RULES_WINDOW_SEC * FS)
     step = int(C.RULES_STRIDE_SEC * FS)
     cum = np.concatenate([[0], np.cumsum(missing)])
@@ -363,7 +366,7 @@ def evaluate_record(sig: np.ndarray, beats: np.ndarray, missing: np.ndarray,
             seg = p_block[b0:b1]
             usable = bool(seg.size and seg.mean() >= C.GATE_MIN_P["rhythm"])
             acc["gate_rejected"] += int(not usable)
-        eng = analyse(sig[start:start + win])
+        eng = analyse(sig[start:start + win], FS, ref_amp_mv)
         ref = reference_report(beats, start, start + win)
 
         if np.isfinite(ref.bpm) and np.isfinite(eng.bpm):

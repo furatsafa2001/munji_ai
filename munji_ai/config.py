@@ -420,6 +420,21 @@ QRS_MIN_AMP_MV = 0.15
 # Amplitude is read over +/- this around each peak: a QRS up to 120 ms, the
 # upper limit of a normal complex (same 120 ms line as above).
 QRS_AMP_HALF_MS = 60
+# A QRS this size or larger is always counted: ANSI/AAMI EC13 asks a
+# heart-rate meter to count QRS complexes of 0.5 to 5 mV (the same EC13 line
+# as ABSENCE_MAX_PTP_MV). Used by the detector only with ref_amp_mv, which the
+# app does not pass (not adopted on 30 Nov 2026: docs/patient_qrs_size.md).
+QRS_MUST_COUNT_MV = 0.5
+# Small signal at patch-on: the patient's QRS on the patch-on template
+# (template_pairs.patient_qrs_mv) under this is small, and the rate is less
+# reliable. Philips (ST/AR lead selection): recommended QRS amplitude greater
+# than 0.5 mV; EC13: rate meters count QRS of 0.5 to 5 mV. Measured need
+# (docs/small_qrs.md): the 5 of 20 Icentia11k patients under it raised 84 of
+# the 105 false rate alerts.
+SMALL_QRS_MV = 0.5
+# Small templates in a row before the caregiver is told: the first asks the
+# patient to move the patch, the next (still small) tells the caregiver. Ours.
+SMALL_QRS_TRIES = 2
 # Width is searched over +/- this. It must be able to measure the widest
 # complexes reported clinically: 69% of VT exceeds 140 ms (Wellens 1978) and
 # LBBB-pattern VT exceeds 160 ms. The old 60 ms capped every reading at 124 ms.
@@ -506,3 +521,88 @@ CONFIRMATION = {
 # per patient-day), so a small shift in the final model's scores keeps both.
 # Training records it in the checkpoint and the TFLite export carries it.
 SHOCKABLE_THRESHOLD = 0.56
+
+
+# ------------------------------------------------------------ own-beat check
+# Before a VF/VT alert (decision_layer.on_shockable): are the patient's own
+# beats still there? Wearable defibrillators check the same thing: the
+# LifeVest compares the QRS with the baseline recorded at fitting
+# (rules/beat_template.py), and morphological similarity is used to detect
+# noise (US patent 11,793,440). In VF there are no organised QRS complexes at all; tremor and
+# other artifact ride on top of a heart that is still beating
+# (docs/tremor_stress.md: ShockableNet called 4 to 9 Hz tremor VF/VT while
+# the patient's own QRS complexes were plainly there; Knight et al. NEJM 1999).
+#
+# The alert is held while, over the windows that confirmed it (the last 6
+# windows: 5 s + 5 x 2.5 s = 17.5 s), beats the template comparator calls
+# alike and of a possible size keep coming:
+#   no gap longer than PAUSE_WARNING_SEC (3 s; longer is a pause, so the
+#       heart is not shown beating through), from the start of the span to
+#       its end;
+#   every interval between them over 60 / VT_FAST_BPM s (under 150 bpm, beat
+#       by beat): the line under which ShockableNet's labels call VT not
+#       shockable, so beats of the patient's own shape under it cannot be the
+#       shockable rhythm the alert is for;
+#   more than OWN_BEAT_MIN_SHARE of all the beats sent in the span (below).
+# A held episode is checked again at every positive window and alerts as soon
+# as the check fails; its ECG is kept for the doctor. No template, no beats
+# sent, or any doubt: no hold. Safety bar: docs/own_beat_check.md.
+#
+# OFF (29 November): bar S failed with the template comparator as the
+# source of beats. On CUDB and VFDB the check lost 1 of 83 sustained VF/VT
+# episodes (cudb cu32) and delayed 7 episodes, by up to 355 s. The rule
+# stated beforehand: if bar S fails, the check is not used.
+# 30 November: second source, the notch sign (OWN_BEAT_SOURCE below,
+# docs/notch_sign.md). Stays OFF until its bars pass.
+OWN_BEAT_CHECK = False
+OWN_BEAT_MAX_GAP_SEC = PAUSE_WARNING_SEC
+OWN_BEAT_MAX_BPM = VT_FAST_BPM
+
+# ------------------------------------------------------------- notch sign
+# The patient's own QRS complexes, found under artifact (rules/notch_sign.py;
+# docs/notch_sign.md): the second source of beats for the own-beat check,
+# after the template comparator failed bar S. Tremor and VF are slow (tremor
+# 4 to 12 Hz, MDS 2018; VF's dominant frequency about 4 to 7 Hz on the
+# surface ECG), the QRS is sharp: look only at the sharp band.
+NOTCH_BAND_HZ = (15.0, 40.0)        # above tremor and VF; QRS best at 17 Hz (Thakor 1984); 40 = MODEL_BAND top
+NOTCH_FILTER_ORDER = 4              # Butterworth, zero phase (sosfiltfilt)
+NOTCH_INTEGRATION_MS = 150.0        # Pan-Tompkins 1985: the widest QRS
+NOTCH_REFRACTORY_MS = 231.0         # rules/qrs_detect.py (Pan-Tompkins++): up to 260 bpm
+NOTCH_THRESHOLD_FRACTION = 0.25     # Pan-Tompkins: NPK + 0.25 (SPK - NPK); SPK from the patch-on template
+NOTCH_LOCATE_MS = 75.0              # the QRS's largest swing within this of the peak (rules/qrs_detect.py)
+NOTCH_HALF_MS = 60.0                # shape compared over 120 ms: the upper limit of a normal QRS
+NOTCH_ALIGN_MS = 12.0               # +/- 3 samples at 250 Hz of alignment
+NOTCH_MATCH = 0.90                  # the project's "alike" (beat_match.ALIKE_C); was 0.70 (Medtronic Wavelet's
+                                    # nominal match, Klein et al. 2006). Changed 30 November by the rule fixed
+                                    # before experiments/notch_dev.py ran: fewer false own beats (983 vs 1539
+                                    # per hour under tremor) and more hold-able spans (63% vs 52%)
+NOTCH_EDGE_SEC = 0.10               # peaks this close to a window's edge are left to the overlapping window
+# Pan-Tompkins' T-wave rule, as rules/qrs_detect.py applies it (Pan-Tompkins++):
+# a sharp peak within 360 ms after the last beat whose mean slope over 70 ms is
+# under 0.6 of that beat's is its T wave, not a beat. Added 30 November: the
+# development check's pictures showed most false own beats about 0.35 s after
+# a real beat (docs/notch_sign.md).
+NOTCH_T_WAVE = True
+NOTCH_T_WAVE_MS = 360.0
+NOTCH_T_SLOPE = 0.6
+NOTCH_SLOPE_MS = 70.0
+# Which beats the app sends with each ShockableNet window for the own-beat
+# check: "notch" (this) or "comparator" (failed bar S, 29 November).
+OWN_BEAT_SOURCE = "notch"
+# The own-beat check holds only if the patient's own beats are more than this
+# share of all the beats (sharp peaks) sent in the span: most of the sharp
+# peaks must be the patient's QRS (ours; VF has none, its sharp peaks are noise).
+OWN_BEAT_MIN_SHARE = 0.5
+# Two stages (30 November, docs/notch_sign.md). To START holding, every
+# interval between own beats must be over 0.4 s. Once held, the hold is KEPT
+# while the median interval is over 0.4 s (fewer than half of them fast); the
+# gap, share and coverage rules stay the same in both stages. One false beat
+# next to a real one must not end a hold; a fast rhythm still does. ICDs call
+# VF only when most intervals are fast (Medtronic's standard 18 of 24, 75%):
+# ending the hold at half is earlier than that. The development check found
+# that, with every interval judged at every window, the hold could not last a
+# whole minute in a third of the minutes even without tremor.
+# OFF (30 November): bar S2 failed. With a tremor hold on, real VF/VT from
+# CUDB/VFDB was alerted up to 17.5 s late, and one episode (vfdb 602) not at
+# all: the relaxed second stage let a few sharp peaks in VF keep the hold.
+OWN_BEAT_KEEP_MEDIAN = False

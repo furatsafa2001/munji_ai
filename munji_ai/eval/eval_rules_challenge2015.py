@@ -98,8 +98,22 @@ ECG_NAMES = {"I", "II", "III", "V", "V1", "V2", "V3", "V4", "V5", "V6",
              "AVR", "AVL", "AVF", "MCL"}
 
 
-def _run_lead(x, fs, after_sec=0.0):
-    """Engine over the seconds before the alarm (and after it, if asked)."""
+def lead_size(x, fs):
+    """The patient's QRS size (mV) from a template made, as at patch-on, on the
+    seconds before the ones the engine is run on; None without one."""
+    from ..data import template_pairs as TP
+
+    a = int((ALARM_SEC - LOOKBACK_SEC) * fs)
+    pre = np.nan_to_num(np.asarray(x[:a], float))
+    if pre.size < int(30 * fs):
+        return None
+    _, wide = TP.templates_from_signal(model_path(pre, fs), C.TARGET_FS)
+    return TP.patient_qrs_mv(wide, C.TARGET_FS)
+
+
+def _run_lead(x, fs, after_sec=0.0, patient_size=False):
+    """Engine over the seconds before the alarm (and after it, if asked).
+    patient_size: give the engine the patient's QRS size (lead_size)."""
     a = int((ALARM_SEC - LOOKBACK_SEC) * fs)
     b = int(ALARM_SEC * fs)
     seg = x[a:b]
@@ -109,7 +123,8 @@ def _run_lead(x, fs, after_sec=0.0):
         tail = x[b:min(len(x), b + int(after_sec * fs))]
         if tail.size and not np.isnan(tail).any():
             seg = np.concatenate([seg, tail])
-    reps = [r for _, r in sliding_reports(model_path(seg, fs), C.TARGET_FS)]
+    ref = lead_size(x, fs) if patient_size else None
+    reps = [r for _, r in sliding_reports(model_path(seg, fs), C.TARGET_FS, ref_amp_mv=ref)]
     kinds = set().union(*(r.kinds() for r in reps)) if reps else set()
     gaps = [r.longest_gap_sec for r in reps if np.isfinite(r.longest_gap_sec)]
     slow = [r.slow_run_bpm for r in reps if np.isfinite(r.slow_run_bpm)]
@@ -141,7 +156,7 @@ def _reason(kind, true, pref, leads):
     return "raised on a real false alarm"
 
 
-def evaluate(data_dir: Path, out_csv: Path | None = None) -> dict:
+def evaluate(data_dir: Path, out_csv: Path | None = None, patient_size: bool = False) -> dict:
     import wfdb
 
     rows = []
@@ -154,7 +169,7 @@ def evaluate(data_dir: Path, out_csv: Path | None = None) -> dict:
         leads = {}
         for ch, name in enumerate(rec.sig_name):
             if name.upper() in ECG_NAMES:
-                leads[name] = _run_lead(rec.p_signal[:, ch], fs)
+                leads[name] = _run_lead(rec.p_signal[:, ch], fs, patient_size=patient_size)
         pch = _pick_lead(rec.sig_name)
         pname = rec.sig_name[pch] if pch is not None else None
         pref = leads.get(pname) if pname else None
@@ -166,7 +181,7 @@ def evaluate(data_dir: Path, out_csv: Path | None = None) -> dict:
         is_long = len(rec.p_signal) >= int((ALARM_SEC + AFTER_SEC) * fs) - 1
         notified_long = None
         if is_long and pch is not None:
-            after = _run_lead(rec.p_signal[:, pch], fs, after_sec=AFTER_SEC)
+            after = _run_lead(rec.p_signal[:, pch], fs, after_sec=AFTER_SEC, patient_size=patient_size)
             notified_long = bool(after and (after["kinds"] & NOTIFIED[kind]))
         raised_any = any(r and (r["kinds"] & ALARMS[kind]) for r in leads.values())
         row = {"record": hea.stem, "alarm": kind, "true": label, "lead": pname,

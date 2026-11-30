@@ -371,19 +371,26 @@ def _median_width(x: np.ndarray, peaks: np.ndarray, fs: int) -> float:
     return float(np.median(w)) if w.size else float("nan")
 
 
-def detect_beats(x: np.ndarray, fs: int) -> tuple[np.ndarray, int]:
+def detect_beats(x: np.ndarray, fs: int, ref_amp_mv: float | None = None) -> tuple[np.ndarray, int]:
     """R peaks that pass the EC13 amplitude floor, and how many did not.
+
+    ref_amp_mv: the patient's QRS size from the patch-on template
+    (template_pairs.patient_qrs_mv), or None before there is one.
 
     Peaks come from the Pan-Tompkins++ decision rules (qrs_detect) with the
     floor applied inside them, not the single-threshold variant in
     features.sqi, which loses every beat in a window that contains one burst
     of large artifact.
     """
-    return detect_qrs(x, fs, min_amp_mv=QRS_MIN_AMP_MV, count_rejected=True)
+    return detect_qrs(x, fs, min_amp_mv=QRS_MIN_AMP_MV, count_rejected=True, ref_amp_mv=ref_amp_mv)
 
 
-def analyse(x: np.ndarray, fs: int = TARGET_FS) -> RateReport:
-    """Measure one window (model path, millivolts) and return its findings."""
+def analyse(x: np.ndarray, fs: int = TARGET_FS, ref_amp_mv: float | None = None) -> RateReport:
+    """Measure one window (model path, millivolts) and return its findings.
+
+    ref_amp_mv: the patient's QRS size from the patch-on template, once the
+    app has one (template_pairs.patient_qrs_mv); None before.
+    """
     x = np.asarray(x, dtype=np.float64)
     rep = RateReport()
     dur = len(x) / fs
@@ -401,7 +408,7 @@ def analyse(x: np.ndarray, fs: int = TARGET_FS) -> RateReport:
             rep.findings.append(f)
         return rep
 
-    peaks, rep.n_rejected = detect_beats(x, fs)
+    peaks, rep.n_rejected = detect_beats(x, fs, ref_amp_mv)
     rep.n_beats = len(peaks)
 
     # Gaps include the window edges: a pause that started before the window
@@ -455,7 +462,7 @@ def analyse(x: np.ndarray, fs: int = TARGET_FS) -> RateReport:
 
 def sliding_reports(signal: np.ndarray, fs: int = TARGET_FS,
                     window_sec: float = RULES_WINDOW_SEC,
-                    stride_sec: float = RULES_STRIDE_SEC):
+                    stride_sec: float = RULES_STRIDE_SEC, ref_amp_mv: float | None = None):
     """Yield (t_end, report) over a recording at the deployment window/stride.
 
     t_end is the time in seconds at the end of the window, which is when the
@@ -463,7 +470,7 @@ def sliding_reports(signal: np.ndarray, fs: int = TARGET_FS,
     """
     win, step = int(window_sec * fs), int(stride_sec * fs)
     for start in range(0, len(signal) - win + 1, step):
-        yield (start + win) / fs, analyse(signal[start:start + win], fs)
+        yield (start + win) / fs, analyse(signal[start:start + win], fs, ref_amp_mv)
 
 
 if __name__ == "__main__":

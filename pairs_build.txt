@@ -1,0 +1,60 @@
+caps per patient: V 120, N 120, S 60
+val: 279 patients
+train: 1410 patients
+  train: 50/1410 patients, 18 s
+  train: 100/1410 patients, 35 s
+  train: 150/1410 patients, 52 s
+  train: 200/1410 patients, 69 s
+  train: 250/1410 patients, 87 s
+  train: 300/1410 patients, 106 s
+  train: 350/1410 patients, 123 s
+  train: 400/1410 patients, 140 s
+  train: 450/1410 patients, 157 s
+  train: 500/1410 patients, 174 s
+  train: 550/1410 patients, 191 s
+  train: 600/1410 patients, 208 s
+  train: 650/1410 patients, 225 s
+  train: 700/1410 patients, 243 s
+  train: 750/1410 patients, 262 s
+  train: 800/1410 patients, 279 s
+  train: 850/1410 patients, 298 s
+  train: 900/1410 patients, 315 s
+  train: 950/1410 patients, 333 s
+  train: 1000/1410 patients, 352 s
+  train: 1050/1410 patients, 370 s
+  train: 1100/1410 patients, 388 s
+  train: 1150/1410 patients, 407 s
+  train: 1200/1410 patients, 424 s
+  train: 1250/1410 patients, 441 s
+  train: 1300/1410 patients, 459 s
+  train: 1350/1410 patients, 476 s
+  train: 1400/1410 patients, 493 s
+
+train: 1410 patients read, 1311 kept, 97 without a template, 207102 beats
+  class             beats  patients   detector missed         current rule: unlike
+  ventricular       28374       680   8164/121850 (6.7%)                     57.7%
+  normal           157320      1311   229712/14874636 (1.5%)                 11.6%
+  supraventric.     21408       927   6529/129416 (5.0%)                     16.2%
+  normal, 100+      43261       836                                           8.2%
+  hours since patch-on: median 24, 10-90% 12-36
+  current rule: beat_match.unlike (shape under 0.60, or size outside half to twice)
+  normal beats called unlike, by patient (1311 with 10+): median 2%, 90th 33%, worst: p00912 100%, p00370 100%, p00009 98%
+  PVCs the detector missed, by patient (404 with 10+): median 1%, worst: p00061 55/56, p00570 28/30, p01237 13/14
+  -> data/cache/template_pairs_train.npz (498 s)
+  val: 50/279 patients, 20 s
+  val: 100/279 patients, 37 s
+  val: 150/279 patients, 54 s
+  val: 200/279 patients, 72 s
+  val: 250/279 patients, 90 s
+
+val: 279 patients read, 255 kept, 24 without a template, 39346 beats
+  class             beats  patients   detector missed         current rule: unlike
+  ventricular        5030       140   2571/35433 (7.3%)                      49.4%
+  normal            30572       255   54176/2866852 (1.9%)                   11.0%
+  supraventric.      3744       168   589/27836 (2.1%)                       13.6%
+  normal, 100+       8361       168                                           6.2%
+  hours since patch-on: median 24, 10-90% 12-36
+  current rule: beat_match.unlike (shape under 0.60, or size outside half to twice)
+  normal beats called unlike, by patient (255 with 10+): median 4%, 90th 33%, worst: p01832 95%, p01566 81%, p01739 71%
+  PVCs the detector missed, by patient (70 with 10+): median 0%, worst: p00999 27/36, p01856 4/10, p01001 1270/3419
+  -> data/cache/template_pairs_val.npz (100 s)

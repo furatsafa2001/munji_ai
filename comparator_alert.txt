@@ -1,0 +1,42 @@
+comparator checkpoints/template_comparator/template_comparator.pt (epoch 13, threshold 0.823); gate checkpoints/quality_gate.pt; device mps
+size check: a beat counts only between 0.199 and 5.43 times the template
+  20/279 patients, 73 s
+  40/279 patients, 142 s
+  60/279 patients, 207 s
+  100/279 patients, 329 s
+  120/279 patients, 395 s
+  140/279 patients, 467 s
+  160/279 patients, 536 s
+  180/279 patients, 770 s
+  200/279 patients, 832 s
+  240/279 patients, 1049 s
+  260/279 patients, 1118 s
+  279/279 patients, 1186 s
+
+BAR C, the alert rule on Icentia11k val (threshold 0.823)
+  255 patients, 889.0 h of recording
+  24 patients left out: no template from the first record
+  normal sinus rhythm              30 s stretches over 100 bpm, not VT:   2090, alert in    0  specificity 100.00% (at least 99%)  ->  PASS
+  atrial fibrillation or flutter   30 s stretches over 100 bpm, not VT:    525, alert in    0  specificity 100.00% (at least 95%)  ->  PASS
+  other rhythms                    30 s stretches over 100 bpm, not VT:      0, alert in    0  specificity    nan% (at least 95%)  ->  PASS  (none in the data)
+  alerts: 11 (0.30 per 24 h): false 0 (0.00 per 24 h), in signal the experts left unlabelled 11 (0.30 per 24 h); without the gate 11
+  unlabelled 30 s stretches over 100 bpm that the gate passed: 9069, alert in 14 (not judged: no truth; most are noise)
+  beats of impossible size (the size check): 42191 of 4021052 (1.05%)
+  VT stretches by the labels (80%+ ventricular for 30 s, labelled): 0, alert in 0
+  patients with most false alerts: -
+  BAR C  ->  PASS
+
+THE CURRENT RULE on the same beats, the same gate (for comparison; not a bar)
+  255 patients, 889.0 h of recording
+  normal sinus rhythm              30 s stretches over 100 bpm, not VT:   2090, alert in  100  specificity  95.22% (at least 99%)  ->  FAIL
+  atrial fibrillation or flutter   30 s stretches over 100 bpm, not VT:    525, alert in    8  specificity  98.48% (at least 95%)  ->  PASS
+  other rhythms                    30 s stretches over 100 bpm, not VT:      0, alert in    0  specificity    nan% (at least 95%)  ->  PASS  (none in the data)
+  alerts: 329 (8.88 per 24 h): false 34 (0.92 per 24 h), in signal the experts left unlabelled 295 (7.96 per 24 h); without the gate 347
+  unlabelled 30 s stretches over 100 bpm that the gate passed: 9069, alert in 581 (not judged: no truth; most are noise)
+  beats of impossible size (the size check): 42191 of 4021052 (1.05%)
+  VT stretches by the labels (80%+ ventricular for 30 s, labelled): 0, alert in 0
+  patients with most false alerts: icentia11k:p01041 11, icentia11k:p00343 7, icentia11k:p00298 4, icentia11k:p00059 4, icentia11k:p01832 3
+  (would be FAIL)
+  picture: checkpoints/template_comparator/bar_c_false_alerts.png (5 of 5)
+
+1187 s

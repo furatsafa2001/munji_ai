@@ -1,0 +1,166 @@
+gate on: checkpoints/quality_gate.pt, P(usable) >= 0.9
+69 records, 4 at a time
+  cudb cu04: 0.1 h, 729 beats, template at 0:10, 0 VT episodes, 1 s
+  cudb cu05: 0.1 h, 847 beats, template at 0:30, 0 VT episodes, 1 s
+  cudb cu02: 0.1 h, 907 beats, template at 6:50, 5 VT episodes, 1 s
+  cudb cu03: 0.1 h, 1032 beats, template at 1:50, 0 VT episodes, 1 s
+  cudb cu06: 0.1 h, 790 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu09: 0.1 h, 881 beats, no template, 0 VT episodes, 0 s
+  cudb cu07: 0.1 h, 1036 beats, no template, 0 VT episodes, 1 s
+  cudb cu08: 0.1 h, 1228 beats, no template, 0 VT episodes, 1 s
+  cudb cu11: 0.1 h, 745 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu10: 0.1 h, 931 beats, template at 0:10, 0 VT episodes, 1 s
+  cudb cu12: 0.1 h, 687 beats, template at 0:10, 0 VT episodes, 1 s
+  cudb cu13: 0.1 h, 886 beats, template at 3:50, 0 VT episodes, 1 s
+  cudb cu14: 0.1 h, 524 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu15: 0.1 h, 468 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu17: 0.1 h, 618 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu16: 0.1 h, 1143 beats, no template, 0 VT episodes, 1 s
+  cudb cu19: 0.1 h, 840 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu20: 0.1 h, 509 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu22: 0.1 h, 705 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu21: 0.1 h, 920 beats, no template, 0 VT episodes, 1 s
+  cudb cu23: 0.1 h, 641 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu24: 0.1 h, 694 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu25: 0.1 h, 601 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu26: 0.1 h, 951 beats, template at 2:20, 0 VT episodes, 1 s
+  cudb cu28: 0.1 h, 541 beats, template at 1:50, 0 VT episodes, 0 s
+  cudb cu27: 0.1 h, 944 beats, no template, 0 VT episodes, 1 s
+  cudb cu29: 0.1 h, 700 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu30: 0.1 h, 718 beats, no template, 0 VT episodes, 1 s
+  cudb cu31: 0.1 h, 270 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu32: 0.1 h, 871 beats, template at 0:30, 0 VT episodes, 0 s
+  cudb cu33: 0.1 h, 735 beats, template at 0:10, 0 VT episodes, 0 s
+  cudb cu34: 0.1 h, 456 beats, no template, 0 VT episodes, 0 s
+  cudb cu35: 0.1 h, 475 beats, template at 6:40, 0 VT episodes, 1 s
+  vfdb 420: 0.6 h, 2844 beats, template at 0:20, 3 VT episodes, 2 s
+  vfdb 419: 0.6 h, 3667 beats, template at 5:00, 0 VT episodes, 2 s
+  vfdb 423: 0.6 h, 3457 beats, template at 0:20, 1 VT episodes, 2 s
+  vfdb 422: 0.6 h, 3872 beats, template at 1:00, 2 VT episodes, 2 s
+  vfdb 424: 0.6 h, 3640 beats, template at 14:30, 0 VT episodes, 2 s
+  vfdb 426: 0.6 h, 3240 beats, template at 0:20, 4 VT episodes, 2 s
+  vfdb 428: 0.6 h, 3251 beats, no template, 3 VT episodes, 2 s
+  vfdb 427: 0.6 h, 2666 beats, template at 0:20, 1 VT episodes, 2 s
+  vfdb 605: 0.6 h, 1796 beats, no template, 1 VT episodes, 2 s
+  vfdb 602: 0.6 h, 2742 beats, template at 27:40, 4 VT episodes, 2 s
+  vfdb 429: 0.6 h, 3582 beats, no template, 3 VT episodes, 2 s
+  vfdb 430: 0.6 h, 3887 beats, no template, 6 VT episodes, 2 s
+  vfdb 607: 0.6 h, 1781 beats, no template, 4 VT episodes, 2 s
+  vfdb 609: 0.6 h, 2206 beats, template at 0:20, 1 VT episodes, 2 s
+  vfdb 610: 0.6 h, 2117 beats, template at 1:10, 1 VT episodes, 2 s
+  vfdb 611: 0.6 h, 3975 beats, no template, 1 VT episodes, 2 s
+  vfdb 615: 0.6 h, 1591 beats, template at 0:20, 5 VT episodes, 2 s
+  vfdb 614: 0.6 h, 3007 beats, template at 0:20, 1 VT episodes, 2 s
+  nsrdb 16273: 20.7 h, 89748 beats, template at 0:10, 0 VT episodes, 52 s
+  nsrdb 16265: 22.2 h, 100331 beats, template at 0:10, 0 VT episodes, 56 s
+  nsrdb 16420: 21.6 h, 101969 beats, template at 0:10, 0 VT episodes, 55 s
+  nsrdb 16272: 23.4 h, 92271 beats, template at 0:10, 0 VT episodes, 60 s
+  nsrdb 16483: 21.1 h, 104226 beats, template at 0:10, 0 VT episodes, 55 s
+  nsrdb 16773: 21.7 h, 81856 beats, template at 0:10, 0 VT episodes, 53 s
+  nsrdb 16539: 23.5 h, 108185 beats, template at 0:10, 0 VT episodes, 60 s
+  nsrdb 16786: 23.3 h, 101521 beats, template at 0:10, 0 VT episodes, 60 s
+  nsrdb 16795: 20.8 h, 86701 beats, template at 0:10, 0 VT episodes, 52 s
+  nsrdb 17052: 21.2 h, 87437 beats, template at 0:10, 0 VT episodes, 53 s
+  nsrdb 17453: 20.7 h, 100512 beats, template at 0:10, 0 VT episodes, 53 s
+  nsrdb 18177: 22.5 h, 116130 beats, template at 2:30, 0 VT episodes, 59 s
+  nsrdb 18184: 20.9 h, 102246 beats, template at 0:10, 0 VT episodes, 54 s
+  nsrdb 19088: 20.2 h, 99427 beats, template at 0:10, 0 VT episodes, 52 s
+  nsrdb 19090: 19.2 h, 81461 beats, template at 0:10, 0 VT episodes, 48 s
+  nsrdb 19093: 20.1 h, 75110 beats, template at 0:10, 0 VT episodes, 49 s
+  nsrdb 19140: 20.0 h, 96605 beats, template at 0:10, 0 VT episodes, 47 s
+  nsrdb 19830: 21.1 h, 110219 beats, template at 0:40, 0 VT episodes, 50 s
+
+cudb 4.7 h, vfdb 10.5 h, nsrdb 384.2 h
+records without a template (never 10 s of one shape at 40-100 bpm in a conducted rhythm): 14 of 69 (cudb cu07, cudb cu08, cudb cu09, cudb cu16, cudb cu21, cudb cu27, cudb cu30, cudb cu34 ...)
+gate: 96% of 30 s decisions usable (mean over records)
+
+VT episodes of 30 s or more, one by one (template fixed, alerts at C 0.6 M 0.7, no gate; times from the start of the record)
+set    record      start   dur rate sig rate det  beats  unlike  adapt  corr  alike  template  R100  R120
+vfdb   420         23:50   161        -      165    364     97%    96%  0.29   0.99    before    30    30
+vfdb   420         26:59   108      200      195    300     98%    95%  0.39   0.96    before     -     -
+vfdb   422         22:16   193      105      160    428     25%    24%  0.73   0.90    before     -     -
+vfdb   423         14:58   456       94      165   1029     48%    48%  0.64   0.71    before     -     -
+vfdb   427         10:48   885      156      149   1673     41%    32%  0.66   0.84    before    67    67
+vfdb   428         32:03    41        -      224    134       -      -     -   0.99      none     -     -
+vfdb   430         27:40   298       90      149    501       -      -     -   0.94      none     -     -
+vfdb   602         20:47   387       76       66    513     63%    63%  0.49   0.71     after     -     -
+vfdb   607         26:22   132      134      137    233       -      -     -   0.89      none     -     -
+vfdb   611         19:56   904        -      138   2114       -      -     -   1.00      none     -     -
+vfdb   614         23:44   676      124      156   1418     76%    54%  0.38   0.89    before     9   136
+(unlike / adapt: share of beats under correlation 0.6 with the fixed / adaptive template;
+ corr: their median correlation with the fixed one; alike: with their own median beat;
+ R100 / R120: seconds from the episode start to the alert, '-' none)
+30 s or more: 11 episodes, 10 patients. Medians: rate signal 114, detector 156; unlike fixed 63%, adaptive 54%; alike 0.90. Beats found / expected from the signal rate: 96%
+under 30 s: 35 episodes, 13 patients. Medians: rate signal 166, detector 163; unlike fixed 65%, adaptive 68%; alike 0.94. Beats found / expected from the signal rate: 100%
+Reading: 'rate det' far under 'rate sig' -> the detector misses VT beats; a low 'unlike' -> the
+beats keep the template's shape; 'template after' -> calibrated later in the record than
+the episode.
+
+The rule swept. VT columns: episodes alerted / episodes (11 of 30 s or more, 35 shorter). False alerts per 24 h.
+gate template    R    C    M  VT>=30s  VT<30s  in VF     cudb     vfdb    nsrdb
+off  fixed     100  0.5    -    2/11    0/35      11    15.43    22.86     0.75
+off  fixed     100  0.5  0.7    2/11    0/35      11    10.29    22.86     0.19
+off  fixed     100  0.6    -    3/11    0/35      16    15.43    36.57     1.62
+off  fixed     100  0.6  0.7    3/11    0/35      15    10.29    34.29     0.37
+off  fixed     100  0.7    -    5/11    1/35      21    30.87    43.43     1.62
+off  fixed     100  0.7  0.7    3/11    2/35      17    10.29    34.29     0.37
+off  fixed     120  0.5    -    2/11    0/35      11     5.14    16.00     0.37
+off  fixed     120  0.5  0.7    2/11    0/35      11     5.14    16.00     0.12
+off  fixed     120  0.6    -    3/11    0/35      14     5.14    25.14     1.19
+off  fixed     120  0.6  0.7    3/11    0/35      14     5.14    27.43     0.31
+off  fixed     120  0.7    -    5/11    1/35      16    10.29    32.00     1.19
+off  fixed     120  0.7  0.7    3/11    2/35      15     5.14    34.29     0.31
+off  adaptive  100  0.5    -    2/11    0/35       7    15.43     4.57     0.12
+off  adaptive  100  0.5  0.7    2/11    0/35       7    10.29     4.57     0.06
+off  adaptive  100  0.6    -    3/11    1/35      10    15.43     9.14     1.56
+off  adaptive  100  0.6  0.7    3/11    0/35       9    10.29     4.57     0.31
+off  adaptive  100  0.7    -    5/11    1/35      17    25.72    22.86     1.69
+off  adaptive  100  0.7  0.7    3/11    0/35      14    10.29     6.86     0.37
+off  adaptive  120  0.5    -    2/11    0/35       6     5.14     2.29     0.00
+off  adaptive  120  0.5  0.7    2/11    0/35       6     5.14     2.29     0.00
+off  adaptive  120  0.6    -    3/11    1/35       8     5.14     4.57     1.12
+off  adaptive  120  0.6  0.7    3/11    0/35       8     5.14     2.29     0.25
+off  adaptive  120  0.7    -    5/11    1/35      14     5.14     6.86     1.25
+off  adaptive  120  0.7  0.7    3/11    0/35      12     5.14     2.29     0.31
+on   fixed     100  0.5    -    2/11    0/35      10    10.29    18.29     0.44
+on   fixed     100  0.5  0.7    2/11    0/35      10    10.29    18.29     0.19
+on   fixed     100  0.6    -    3/11    0/35      14    10.29    38.86     1.19
+on   fixed     100  0.6  0.7    3/11    0/35      13    10.29    34.29     0.31
+on   fixed     100  0.7    -    5/11    1/35      17    25.72    48.00     1.19
+on   fixed     100  0.7  0.7    3/11    2/35      15    10.29    41.14     0.37
+on   fixed     120  0.5    -    2/11    0/35      10     5.14    13.71     0.25
+on   fixed     120  0.5  0.7    2/11    0/35      10     5.14    13.71     0.12
+on   fixed     120  0.6    -    3/11    0/35      13     5.14    22.86     0.94
+on   fixed     120  0.6  0.7    3/11    0/35      13     5.14    25.14     0.25
+on   fixed     120  0.7    -    5/11    1/35      16    10.29    32.00     0.94
+on   fixed     120  0.7  0.7    3/11    2/35      15     5.14    32.00     0.31
+on   adaptive  100  0.5    -    2/11    0/35       7    10.29     6.86     0.12
+on   adaptive  100  0.5  0.7    2/11    0/35       7    10.29     4.57     0.06
+on   adaptive  100  0.6    -    3/11    1/35      10    10.29    11.43     1.12
+on   adaptive  100  0.6  0.7    3/11    0/35       9    10.29     4.57     0.25
+on   adaptive  100  0.7    -    5/11    1/35      15    20.58    20.57     1.19
+on   adaptive  100  0.7  0.7    3/11    0/35      13    10.29     4.57     0.37
+on   adaptive  120  0.5    -    2/11    0/35       6     5.14     4.57     0.00
+on   adaptive  120  0.5  0.7    2/11    0/35       6     5.14     2.29     0.00
+on   adaptive  120  0.6    -    3/11    1/35       8     5.14     6.86     0.87
+on   adaptive  120  0.6  0.7    3/11    0/35       8     5.14     2.29     0.19
+on   adaptive  120  0.7    -    5/11    1/35      13     5.14     6.86     0.94
+on   adaptive  120  0.7  0.7    3/11    0/35      12     5.14     2.29     0.31
+
+False alerts, template fixed, R 100, C 0.6, M 0.7, no gate: 23 (most first; record: count, then time and rhythm label at the alert)
+  vfdb 419: 6  8:52 NSR, 14:20 NSR, 18:05 NSR, 25:45 NOISE, 29:05 NOISE, 34:20 NOISE
+  nsrdb 16272: 6  5:36:00 NSR, 5:48:00 NSR, 6:15:15 NSR, 6:16:30 NSR, 6:24:20 NSR, 6:50:35 NSR
+  vfdb 610: 4  3:15 OTHER, 14:05 OTHER, 22:25 OTHER, 31:45 OTHER
+  vfdb 424: 3  27:25 OTHER, 28:25 NSR, 30:05 NSR
+  vfdb 426: 2  25:25 NOISE, 32:50 NOISE
+  cudb cu02: 1  0:40 unlabelled
+  cudb cu13: 1  6:45 NSR
+
+False alerts, template fixed, R 120, C 0.6, M 0.7, no gate: 18 (most first; record: count, then time and rhythm label at the alert)
+  vfdb 419: 5  19:25 NSR, 20:40 NSR, 25:45 NOISE, 29:05 NOISE, 35:00 unlabelled
+  nsrdb 16272: 5  5:48:00 NSR, 6:15:15 NSR, 6:16:30 NSR, 6:24:20 NSR, 6:50:35 NSR
+  vfdb 610: 4  3:22 OTHER, 14:05 OTHER, 22:25 OTHER, 31:45 OTHER
+  vfdb 424: 3  27:48 NSR, 28:25 NSR, 30:05 NSR
+  cudb cu13: 1  6:45 NSR
+
+279 s

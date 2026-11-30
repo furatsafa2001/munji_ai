@@ -1,0 +1,52 @@
+source      checkpoints/shock_cv_aha/shockable_oof.npz
+windows     22,950
+recovering rhythm purity and signal quality — a minute or two
+
+selection
+  single rhythm (purity >= 0.95)   100.0% of windows kept
+  artifact-free (SQI >= 0.558)        80.0% of windows kept
+  both                                  80.0% of windows kept   (18,360)
+  shockable windows kept                48.6%
+  sinus windows kept                    85.0%
+
+==================================================================
+                         all windows  AHA protocol    change
+==================================================================
+  sensitivity                  0.919         0.927    +0.008
+  specificity                  0.978         0.982    +0.004
+  sinus specificity            0.982         0.984    +0.002
+  windows scored              22,950        18,360
+  sinus windows               18,637        15,843
+
+  AHA target for sinus specificity is 0.99. Published AED work
+  under this protocol reports 0.993 to 1.000.
+
+per rhythm — all windows
+    NSR                 18,637   specificity 0.982  BELOW
+    VF (shockable)       2,009   sensitivity 0.894  BELOW
+    VT (shockable)       1,005   sensitivity 0.968  ok
+    OTHER                  690   specificity 0.880
+    AF                     444   specificity 1.000
+    SVT                    125   specificity 0.864
+    BIGEMINY                23   specificity 1.000
+    BRADY                   16   specificity 0.812
+
+per rhythm — AHA protocol
+    NSR                 15,843   specificity 0.984  BELOW
+    VF (shockable)         927   sensitivity 0.907  ok
+    OTHER                  579   specificity 0.946
+    VT (shockable)         538   sensitivity 0.961  ok
+    AF                     327   specificity 1.000
+    SVT                    122   specificity 0.885
+    BIGEMINY                20   specificity 1.000
+
+the 4,590 windows the protocol excludes
+  sensitivity 0.912   specificity 0.957
+  These are boundary and artifact windows. The device will
+  meet them in the field, so this is not a number to discard —
+  it is the part of the all-windows figure the protocol hides.
+
+==================================================================
+  Quote both columns together, with the share of windows each
+  covers. One figure describes the device; the other is the one
+  that compares to the literature. Neither stands alone.

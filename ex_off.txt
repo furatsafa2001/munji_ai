@@ -1,0 +1,56 @@
+  20/28 recordings, 51 s
+  28/28 recordings, 69 s
+
+EXERCISE: fast narrow rhythm labels on sinus tachycardia (every label is false)
+
+stdb: 28 recordings, 13.5 h; with a template 28; reached 150 bpm 12; informative 12
+
+set   record            min  peak  at150  onset  reach  labels by row
+stdb  306              67.2   180   392s     5%   658s  9: 52:18
+stdb  309              41.4   177   628s     3%   620s  9: 24:25
+stdb  310              19.0   181   188s     6%   294s  9: 8:58
+stdb  311              30.5   158   110s     1%   314s  -
+stdb  313              23.2   185   272s    -2%   242s  9: 10:38
+stdb  315              26.2   161   305s     0%   637s  9: 15:08
+stdb  316              25.7   189   422s   -11%   222s  9: 10:35
+stdb  317              27.7   163   102s    32%     0s  1: 19:42; 2: 19:42; 3: 19:42; 4: 19:40; 5: 19:42; 6: 19:40; 7: 19:42; 9: 17:50; 10: 19:40
+stdb  318              27.1   172   355s     1%    26s  9: 6:18
+stdb  319              23.6   160    70s    43%     0s  1: 9:10; 2: 9:10; 3: 9:10
+stdb  320              32.2   160    48s     0%   407s  9: 23:40
+stdb  323              42.9   173   320s    -3%   193s  9: 7:12
+(peak: fastest 30 s; at150: time at 150 bpm or more; onset: the largest cycle-length drop at the
+ start of the run over 100 behind those decisions, 9% or more is abrupt; reach: the shortest time
+ from that run's start to 150 bpm; labels by row: the row numbers below and the label times)
+  beats around stdb 306 52:18: N 152
+  beats around stdb 309 24:25: N 154
+  beats around stdb 310 8:58: N 155
+  beats around stdb 313 10:38: N 158
+  beats around stdb 315 15:08: N 153
+  beats around stdb 316 10:35: N 153
+  beats around stdb 317 19:42: N 154
+  beats around stdb 317 19:40: N 156
+  beats around stdb 317 17:50: N 152
+  beats around stdb 318 6:18: N 153
+  beats around stdb 319 9:10: N 151, ~ 3
+  beats around stdb 320 23:40: N 154
+  beats around stdb 323 7:12: N 154
+
+Labels per row (all false), over every recording
+    configuration                       labels  recordings  informative
+1   label: all checks                        2           2            2
+2   label: no AF check                       2           2            2
+3   label: no VT check                       2           2            2
+4   label: first run (neither)               1           1            1
+5   label: Lorenz, not RhythmNet             1           1            1
+6   label: Lorenz, as run before             1           1            1
+7   label: Lorenz, 150 within 30 s           1           1            1
+8   label: onset 150, slower before          0           0            0
+9   doctor report: SVT/AFL                  10          10           10
+10  doctor report: abrupt start or end       1           1            1
+
+reported, 'label: Lorenz, 150 within 30 s': 1 labels  ->  FAIL (none allowed)
+
+EXERCISE, 'label: onset 150, slower before'
+  0 labels on 28 recordings (12 informative)  ->  PASS (none allowed)
+
+69 s

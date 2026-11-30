@@ -1,0 +1,72 @@
+extra neg   52,340 windows from 269 patients, train only
+device      mps
+train       71,839 windows, 436 patients  {'not_shockable': 69243, 'shockable': 2596}
+val         3,451 windows, 32 patients
+parameters  172,498
+augment     on (noise, jitter, cutout), training batches only
+floor       sensitivity >= 0.90 (AHA/AAMI for VF)
+
+epoch     loss    sens    spec     ppv      F1    
+    1   0.1493   0.931   0.933   0.657   0.865 *   13s/epoch
+    2   0.1246   0.911   0.951   0.719   0.886 *
+    3   0.1130   0.923   0.951   0.720   0.889
+    4   0.1083   0.926   0.994   0.956   0.966 *
+    5   0.1081   0.873   0.975   0.826   0.914
+    6   0.0996   0.878   0.950   0.708   0.875
+    7   0.0942   0.943   0.940   0.684   0.879
+    8   0.0875   0.758   0.946   0.659   0.831
+    9   0.0947   0.904   0.975   0.833   0.924
+   10   0.0798   0.873   0.998   0.986   0.958 (sens)
+   11   0.0849   0.933   0.935   0.666   0.869
+   12   0.0814   0.883   0.958   0.742   0.888
+
+no improvement in 8 epochs — stopping
+
+==============================================================
+shockable detector — val (epoch 4)
+==================================
+
+confusion (rows = true, cols = predicted)
+                 not_shockable      shockable
+not_shockable            3,015             18
+shockable                   31            387
+
+class               sens     spec     prec       f1   support
+not_shockable      0.994    0.926    0.990    0.992     3,033
+shockable          0.926    0.994    0.956    0.940       418
+macro F1                                      0.966
+
+per-patient macro F1 across 32 patients
+  mean 0.989   median 1.000   p10 0.953   std 0.019
+  worst: cudb:cu29 at 0.937
+  patients below 0.70: 0
+
+graded operating points
+  threshold       sens    spec     ppv  alarm rate
+  0.30           0.978   0.962   0.779       15.2%
+  0.50           0.926   0.994   0.956       11.7%
+  0.56           0.773   0.999   0.991        9.4%  <-- floor
+  0.70           0.433   0.999   0.989        5.3%  <-- floor
+  0.90           0.017   1.000   1.000        0.2%  <-- floor
+
+after 4-of-6 confirmation
+  episodes caught      8
+  episodes missed      0
+  episode sensitivity  1.000
+  false alarms         1  (from 18 isolated false positives)
+
+at the operating threshold 0.56
+  sensitivity          0.773  (floor 0.90)
+  specificity          0.999
+  episodes caught      8/8
+  false alarms         0
+
+==============================================================
+  sensitivity  0.926  (floor 0.90)
+  specificity  0.994
+
+  Numbers are on curated arrest recordings, where shockable rhythm
+  is 28% of windows. Field prevalence is near zero and field VF looks
+  different. This is a comparison figure, not expected performance.
+
+saved checkpoints/shockable_final_aha/shockable_net.pt

@@ -304,6 +304,10 @@ A pooled score hides these, which is why they are plotted.
 
 **Prevalence is unrealistic.** Shockable rhythm is 9% of windows here and near zero in a home monitor. At field prevalence, the same specificity produces proportionally more false alarms; the confirmation rule and the upstream quality gate are the mitigations.
 
+**Strong tremor.** Tremor at 4 to 9 Hz, such as Parkinsonian tremor, can raise a false VF/VT alert (the tremor test: `docs/tremor_stress.md`).
+
+**Paced patients.** No false VF/VT alert in 24.5 min of paced rhythm (VFDB 602, judged by the fold model that held it out) and no positive window on 271 paced 10 s records (PTB-XL). The heart rate beside it is less reliable: right (EC13) on 85% of paced records against 97% of unpaced, mostly small paced beats missed after a large one. Pacing pulses with no heartbeat after them can be counted as beats, so an asystole in pacemaker failure can be missed (synthetic). Hospital monitors carry the same warnings; rejecting pacing pulses needs the hardware (`docs/pacemaker_test.md`, `docs/patient_qrs_size.md`).
+
 **Single lead.** The model sees one projection of the cardiac vector. It is not designed to detect ischaemia and does not attempt to.
 
 **Not clinical judgement.** The output is an alert to a caregiver, not a diagnosis. Every alert should be acted on by a person.

@@ -60,7 +60,8 @@ absence of electrical activity.
 Pan-Tompkins++ decision rules (Imtiaz and Khan, arXiv 2211.03171), keeping
 the 1985 Pan-Tompkins structure: adaptive signal and noise levels, threshold 2
 = 0.4 x threshold 1, search-back after 1 s or 166% of the mean RR, a stall rule
-after 1.4 s without a QRS, T-wave rejection by slope, 231 ms refractory.
+after 1.4 s without a QRS, T-wave rejection by slope (off, see below), 231 ms
+refractory.
 
 Ours, labelled as such, each with the measurement that required it:
 
@@ -70,6 +71,33 @@ Ours, labelled as such, each with the measurement that required it:
 | re-learning after 3.4 s with nothing accepted | 8-10 mV artifact left even the stall rule 17x too high; beats around it: 5.6% found before, 96.6% after |
 | T-wave check needs 360 ms AND half the running RR (the paper: OR) | above 167 bpm every beat was slope-tested; AF at 170-210 bpm counted at 63-71%, most true tachycardia alarms on CinC 2015 missed |
 | patient QRS-size memory (median of 8 sinus-like beats; recovered beats must be at least half of it; re-learning that finds none keeps the old levels) | the published stall rule counted P waves of 0.20-0.30 mV in ventricular standstill, so asystole read as a normal rate |
+| (not adopted) the size known from patch-on (`ref_amp_mv`): the memory starts from the patient's QRS on the patch-on template, and a beat under 0.5 mV (EC13 must-count) must be at least half of it | aimed at paced beats lost after a large one and at a window of P waves only (0.20-0.30 mV) reading 60 bpm. Failed its bar on 30 Nov: false alerts fell (NSRDB 2.44 to 0.38, Icentia11k 110.6 to 61.1 per 24 h) but 9 of 13 caught alerts were lost on Icentia11k. The app does not pass it. `docs/patient_qrs_size.md` |
+
+**The T-wave check is off** (`qrs_detect.T_WAVE_CHECK = False`). A stray test
+line turned it off on 31 October while this page said it was on. Turned back
+on and tested on 30 November against bars fixed beforehand
+(`docs/patient_qrs_size.md`): the rate within EC13 rose on Icentia11k (0.946
+to 0.956), but false alerts rose (NSRDB 2.44 to 2.57, Icentia11k 110.6 to
+112.7 per 24 h), so it stays off.
+
+**Known limit, paced patients** (`docs/pacemaker_test.md`): the rate is right
+(EC13) on 85% of PTB-XL paced 10 s records against 97% of unpaced, mostly small
+paced beats lost after a large beat; and pacing pulses with no heartbeat after
+them are counted as beats (synthetic, IEC 60601-2-27 pulses through a 0.5-40
+Hz band: 28 of 32 settings), so an asystole in pacemaker failure can be
+missed. Rejecting pacing pulses needs pulse detection in the hardware; hospital
+monitors carry the same warnings.
+
+**Known limit, small QRS:** under 0.5 mV (EC13's lower count bound; Philips
+recommends over 0.5 mV) beats, P waves and noise are hard to tell apart. On 20
+Icentia11k patients, the 5 under it raised 84 of 105 false rate alerts. The
+decision layer's small-signal notice asks the patient to move the patch and,
+if it stays small, tells the caregiver (`docs/small_qrs.md`).
+
+**Known limit, ventricular standstill:** a 40 s window holding only P waves of
+0.20 to 0.30 mV reads a normal rate (synthetic, `tests/test_rules.py` section
+11). The asystole alert goes out at the onset, from the windows that still hold
+the patient's beats; 40 s on, the rate can look normal.
 
 `features/sqi.py` keeps its single-threshold detector unchanged: the quality
 baseline depends on it.

@@ -1,0 +1,44 @@
+model       shockable: checkpoints/shockable_final_aha/shockable_net.pt (epoch 14)
+decision    threshold 0.56 on P(shockable), confirmation 4 of 6
+W1122 19:55:44.293000 5190 torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+W1122 19:55:44.304000 5190 torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+(00:00) [START] LiteRT-Torch Convert
+(00:00) [START] LiteRT-Torch Convert > Torch Export: serving_default
+(00:00) [START] LiteRT-Torch Convert > Torch Export: serving_default > ExportedProgram Run Decompositions
+(00:00) [ DONE] LiteRT-Torch Convert > Torch Export: serving_default > ExportedProgram Run Decompositions 
+(+00:00)
+(00:00) [ DONE] LiteRT-Torch Convert > Torch Export: serving_default (+00:00)
+(00:00) [START] LiteRT-Torch Convert > Run FX Passes
+(00:00) [START] LiteRT-Torch Convert > Run FX Passes > ExportedProgram Run Decompositions
+(00:00) [ DONE] LiteRT-Torch Convert > Run FX Passes > ExportedProgram Run Decompositions (+00:00)
+(00:00) [ DONE] LiteRT-Torch Convert > Run FX Passes (+00:00)
+(00:00) [START] LiteRT-Torch Convert > Lower to MLIR: serving_default
+(00:00) [START] LiteRT-Torch Convert > Lower to MLIR: serving_default > ExportedProgram Run Decompositions
+(00:00) [ DONE] LiteRT-Torch Convert > Lower to MLIR: serving_default > ExportedProgram Run Decompositions 
+(+00:00)
+(00:00) [START] LiteRT-Torch Convert > Lower to MLIR: serving_default > ExportedProgram Run Decompositions
+(00:00) [ DONE] LiteRT-Torch Convert > Lower to MLIR: serving_default > ExportedProgram Run Decompositions 
+(+00:00)
+(00:00) [START] LiteRT-Torch Convert > Lower to MLIR: serving_default > Create MLIR Module
+(00:01) [ DONE] LiteRT-Torch Convert > Lower to MLIR: serving_default > Create MLIR Module (+00:00)
+(00:01) [ DONE] LiteRT-Torch Convert > Lower to MLIR: serving_default (+00:00)
+(00:01) [START] LiteRT-Torch Convert > Merge MLIR Modules
+(00:01) [ DONE] LiteRT-Torch Convert > Merge MLIR Modules (+00:00)
+(00:01) [START] LiteRT-Torch Convert > Run LiteRT Converter Passes
+(00:01) [ DONE] LiteRT-Torch Convert > Run LiteRT Converter Passes (+00:00)
+(00:01) [ DONE] LiteRT-Torch Convert (+00:01)
+(00:00) [START] Write Model to exports/shockable_net.tflite
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+I0000 00:00:1795366545.538088  265432 flatbuffer_export.cc:4410] Estimated count of arithmetic ops: 40.942 M  ops, equivalently 20.471 M  MACs
+(00:00) [ DONE] Write Model to exports/shockable_net.tflite (+00:00)
+converted   exports/shockable_net.tflite  (720 kB, 10 s)
+INFO: Created TensorFlow Lite XNNPACK delegate for CPU.
+
+verified on the validation split (3,451 windows)
+  largest probability difference   6.71e-07  (mean 1.73e-08)
+  windows crossing 0.56 differently  0
+  sensitivity  PyTorch 0.8445   TFLite 0.8445
+  specificity  PyTorch 0.9977   TFLite 0.9977
+
+wrote shockable_net.tflite, shockable_net.json, shockable_net_golden.json in exports
+PASSED: the TFLite model agrees with PyTorch

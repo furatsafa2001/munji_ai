@@ -20,6 +20,18 @@ only:
     jitter   small white noise, 20 to 30 dB SNR.
     cutout   a short stretch (up to 5% of the window) set to baseline,
              like a brief contact loss.
+    tremor   (only when a tremor bank is given) real Parkinsonian tremor
+             from PhysioNet tremordb, training subjects only, as electrode
+             motion or as muscle bursts once per tremor cycle, at 4 to
+             12 Hz, -6 to 24 dB (data/tremor_bank.py), on the windows the
+             caller marks tremor_ok only. Added 29 November: ShockableNet
+             called 4 to 9 Hz tremor VF/VT while the patient's own QRS
+             complexes were plainly there (docs/tremor_stress.md). Shockable
+             windows never get tremor: VF stops the circulation, the person
+             is unconscious within seconds, and tremor goes with
+             consciousness (Parkinsonian tremor stops in sleep). Tremor on
+             VF taught the first retrained model that waves without a clear
+             QRS are VF (docs/shockable_tremor.md, run 1).
 
 After mixing, each window is renormalised with the same median / IQR rule as
 preprocess.normalize, because in deployment the noise is present before
@@ -65,6 +77,8 @@ P_JITTER = 0.3
 JITTER_SNR_DB = (20.0, 30.0)
 P_CUTOUT = 0.2
 CUTOUT_MAX_FRAC = 0.05
+P_TREMOR = 0.25                     # tremor on a quarter of the training windows
+TREMOR_SNR_DB = (-6.0, 24.0)        # the tremor stress test's levels, end to end
 
 
 # ------------------------------------------------------------------ noise bank
@@ -160,23 +174,34 @@ class NoiseMixer:
 class TrainAugment:
     """Callable on a (batch, length) tensor of normalised windows."""
 
-    def __init__(self, bank_train: dict[str, np.ndarray], device, seed: int = 0):
+    def __init__(self, bank_train: dict[str, np.ndarray], device, seed: int = 0,
+                 tremor: dict[str, np.ndarray] | None = None):
         self.mixer = NoiseMixer(bank_train, device, seed)
+        self.tremor = NoiseMixer(tremor, device, seed + 1) if tremor else None
 
     def _uniform(self, n: int, lo_hi: tuple[float, float]) -> torch.Tensor:
         lo, hi = lo_hi
         return lo + (hi - lo) * self.mixer.rand(n)
 
     @torch.no_grad()
-    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+    def __call__(self, x: torch.Tensor, tremor_ok: torch.Tensor | None = None) -> torch.Tensor:
+        """tremor_ok: (batch,) bool, the windows tremor may be added to (the
+        non-shockable ones); needed when a tremor bank is given."""
         if x.dim() == 3:                     # (batch, 1, length)
-            return self(x.squeeze(1)).unsqueeze(1)
+            return self(x.squeeze(1), tremor_ok).unsqueeze(1)
+        if self.tremor is not None and tremor_ok is None:
+            raise ValueError("a tremor bank needs tremor_ok: tremor goes on non-shockable windows only")
         b, length = x.shape
         x = x.clone()
 
         m = self.mixer.rand(b) < P_NOISE
         if m.any():
             x[m] = self.mixer.mix(x[m], self._uniform(int(m.sum()), NOISE_SNR_DB))
+
+        if self.tremor is not None:
+            tm = (self.mixer.rand(b) < P_TREMOR) & tremor_ok.to(x.device).bool()
+            if tm.any():
+                x[tm] = self.tremor.mix(x[tm], self._uniform(int(tm.sum()), TREMOR_SNR_DB))
 
         j = self.mixer.rand(b) < P_JITTER
         if j.any():

@@ -1,0 +1,51 @@
+stage       shockable
+pooled      22,950 windows, 199 patients (train + val; test untouched)
+folds       5, grouped by patient
+device      mps
+gamma       2.0  (focal; 0 = weighted cross-entropy)
+augment     on (noise, jitter, cutout)
+extra neg   52,340 windows from 269 patients, training folds only
+selection   specificity subject to sensitivity >= 0.90
+
+ fold  patients  windows    sens    spec      F1     AUC   
+    0        40     4212   0.917   0.995   0.965   0.998   306s/fold
+    1        40     4523   0.947   0.995   0.971   0.998
+    2        40     5271   0.911   0.946   0.915   0.984
+    3        40     4175   0.941   0.992   0.946   0.998
+    4        39     4769   0.911   0.965   0.921   0.989
+
+==============================================================
+across 5 folds
+  sensitivity    0.925 ± 0.016   (min 0.911, max 0.947)
+  specificity    0.979 ± 0.020   (min 0.946, max 0.995)
+  macro F1       0.944 ± 0.023   (min 0.915, max 0.971)
+  ROC AUC        0.994 ± 0.006   (min 0.984, max 0.998)
+
+pooled out-of-fold — every patient predicted by a model that never saw them
+  windows       22,950
+  patients      199
+  sensitivity   0.919
+  specificity   0.978
+  macro F1      0.937
+  ROC AUC       0.992
+
+  confusion (rows = true)
+                   not_shockable      shockable
+  not_shockable           19,505            431
+  shockable                  244          2,770
+
+  per-class F1  not_shockable 0.983   shockable 0.891
+
+  after 4-of-6 confirmation
+    episodes caught      57
+    episodes missed      7
+    episode sensitivity  0.891
+    false alarms         29
+
+==============================================================
+  Report the spread, not a single fold. A fold's own peak is an
+  optimistic estimate of itself; the standard deviation across
+  folds is what tells you how much the number moves with the
+  luck of who landed in which fold.
+
+saved checkpoints/shock_cv_aha/shockable_oof.npz

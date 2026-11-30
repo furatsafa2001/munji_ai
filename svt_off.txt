@@ -1,0 +1,599 @@
+RhythmNet: final checkpoints/rhythm_final/rhythm_net.pt; out-of-fold models for 7531 records
+213 records, 4 at a time, template update off (the patch-on template only)
+  cudb cu04: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 1 s
+  cudb cu05: 0.1 h, template at 0:20, 0 labels, 0 report episodes, 1 s
+  cudb cu02: 0.1 h, template at 1:40, 0 labels, 1 report episodes, 1 s
+  cudb cu03: 0.1 h, template at 1:50, 0 labels, 0 report episodes, 1 s
+  cudb cu06: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 1 s
+  cudb cu09: 0.1 h, template at 3:20, 0 labels, 0 report episodes, 1 s
+  cudb cu07: 0.1 h, no template, 0 labels, 0 report episodes, 1 s
+  cudb cu08: 0.1 h, template at 5:40, 0 labels, 0 report episodes, 1 s
+  cudb cu11: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 0 s
+  cudb cu10: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 1 s
+  cudb cu12: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 1 s
+  cudb cu13: 0.1 h, template at 3:50, 0 labels, 0 report episodes, 1 s
+  cudb cu14: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 0 s
+  cudb cu15: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 0 s
+  cudb cu17: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 0 s
+  cudb cu16: 0.1 h, no template, 0 labels, 0 report episodes, 1 s
+  cudb cu20: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 0 s
+  cudb cu19: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 0 s
+  cudb cu22: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 0 s
+  cudb cu21: 0.1 h, no template, 0 labels, 0 report episodes, 1 s
+  cudb cu23: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 1 s
+  cudb cu24: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 1 s
+  cudb cu25: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 1 s
+  cudb cu26: 0.1 h, template at 2:20, 0 labels, 0 report episodes, 1 s
+  cudb cu28: 0.1 h, template at 1:50, 0 labels, 0 report episodes, 1 s
+  cudb cu27: 0.1 h, template at 5:30, 0 labels, 0 report episodes, 1 s
+  cudb cu29: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 1 s
+  cudb cu30: 0.1 h, no template, 0 labels, 0 report episodes, 1 s
+  cudb cu31: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 0 s
+  cudb cu32: 0.1 h, template at 0:30, 0 labels, 0 report episodes, 1 s
+  cudb cu33: 0.1 h, template at 0:10, 0 labels, 0 report episodes, 1 s
+  cudb cu34: 0.1 h, no template, 0 labels, 0 report episodes, 1 s
+  cudb cu35: 0.1 h, template at 6:40, 0 labels, 0 report episodes, 1 s
+  vfdb 420: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 419: 0.6 h, template at 5:00, 0 labels, 0 report episodes, 2 s
+  vfdb 423: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 422: 0.6 h, template at 1:00, 0 labels, 1 report episodes, 2 s
+  vfdb 426: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 424: 0.6 h, template at 11:50, 0 labels, 0 report episodes, 3 s
+  vfdb 428: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 427: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 605: 0.6 h, no template, 0 labels, 0 report episodes, 2 s
+  vfdb 602: 0.6 h, template at 27:40, 0 labels, 0 report episodes, 2 s
+  vfdb 429: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 430: 0.6 h, template at 3:20, 0 labels, 2 report episodes, 2 s
+  vfdb 607: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 609: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 610: 0.6 h, template at 0:30, 0 labels, 0 report episodes, 2 s
+  vfdb 611: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 800: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 615: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  vfdb 614: 0.6 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 801: 0.5 h, template at 0:30, 0 labels, 0 report episodes, 2 s
+  svdb 802: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 803: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 805: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 806: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 807: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 808: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 809: 0.5 h, template at 0:10, 0 labels, 2 report episodes, 2 s
+  svdb 810: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 811: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 812: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 820: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 821: 0.5 h, template at 8:30, 0 labels, 0 report episodes, 2 s
+  svdb 822: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 823: 0.5 h, template at 0:10, 0 labels, 1 report episodes, 2 s
+  svdb 824: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 825: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 827: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 826: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 828: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 840: 0.5 h, template at 0:10, 0 labels, 1 report episodes, 2 s
+  svdb 841: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 842: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 843: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 844: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 846: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 845: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 848: 0.5 h, no template, 0 labels, 0 report episodes, 2 s
+  svdb 849: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 850: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 851: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 852: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 853: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 854: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 855: 0.5 h, template at 2:20, 0 labels, 0 report episodes, 2 s
+  svdb 856: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 857: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 858: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 859: 0.5 h, template at 16:00, 0 labels, 0 report episodes, 2 s
+  svdb 860: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 861: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 862: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 863: 0.5 h, template at 1:20, 0 labels, 3 report episodes, 2 s
+  svdb 866: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 865: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 869: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 870: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 873: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 872: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 874: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 875: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 876: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 879: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 881: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 882: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 883: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 884: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 885: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 886: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 887: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 889: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 888: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 890: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 891: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 892: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 893: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  svdb 894: 0.5 h, template at 0:10, 0 labels, 0 report episodes, 2 s
+  nsrdb 16273: 20.7 h, template at 0:10, 0 labels, 6 report episodes, 57 s
+  nsrdb 16420: 21.6 h, template at 0:10, 0 labels, 3 report episodes, 59 s
+  nsrdb 16272: 23.4 h, template at 0:10, 0 labels, 5 report episodes, 61 s
+  nsrdb 16265: 22.2 h, template at 0:10, 0 labels, 34 report episodes, 62 s
+  nsrdb 16773: 21.7 h, template at 0:10, 0 labels, 1 report episodes, 55 s
+  nsrdb 16483: 21.1 h, template at 0:10, 0 labels, 10 report episodes, 59 s
+  nsrdb 16539: 23.5 h, template at 0:10, 0 labels, 9 report episodes, 60 s
+  nsrdb 16786: 23.3 h, template at 0:10, 0 labels, 0 report episodes, 59 s
+  nsrdb 16795: 20.8 h, template at 0:10, 0 labels, 2 report episodes, 54 s
+  nsrdb 17052: 21.2 h, template at 0:10, 0 labels, 2 report episodes, 53 s
+  nsrdb 17453: 20.7 h, template at 0:10, 0 labels, 6 report episodes, 57 s
+  nsrdb 18177: 22.5 h, template at 2:30, 0 labels, 23 report episodes, 63 s
+  nsrdb 19088: 20.2 h, template at 0:10, 0 labels, 20 report episodes, 55 s
+  nsrdb 18184: 20.9 h, template at 0:10, 0 labels, 12 report episodes, 57 s
+  nsrdb 19090: 19.2 h, template at 0:10, 0 labels, 0 report episodes, 53 s
+  nsrdb 19093: 20.1 h, template at 0:10, 0 labels, 0 report episodes, 52 s
+  nsrdb 19140: 20.0 h, template at 0:10, 0 labels, 2 report episodes, 56 s
+  nsrdb 19830: 21.1 h, template at 0:40, 0 labels, 5 report episodes, 58 s
+  ltafdb 00: 20.8 h, template at 0:10, 0 labels, 0 report episodes, 56 s
+  ltafdb 01: 20.6 h, template at 0:10, 0 labels, 0 report episodes, 53 s
+  ltafdb 03: 24.0 h, template at 0:10, 0 labels, 1 report episodes, 59 s
+  ltafdb 06: 22.1 h, template at 1:40, 0 labels, 0 report episodes, 62 s
+  ltafdb 05: 24.1 h, template at 0:10, 0 labels, 0 report episodes, 64 s
+  ltafdb 07: 23.7 h, template at 0:10, 0 labels, 0 report episodes, 64 s
+  ltafdb 08: 24.2 h, template at 0:10, 0 labels, 1 report episodes, 64 s
+  ltafdb 100: 21.9 h, template at 0:10, 0 labels, 0 report episodes, 59 s
+  ltafdb 101: 24.0 h, template at 0:10, 0 labels, 0 report episodes, 62 s
+  ltafdb 102: 23.9 h, template at 0:10, 0 labels, 0 report episodes, 65 s
+  ltafdb 105: 20.8 h, template at 0:10, 0 labels, 0 report episodes, 51 s
+  ltafdb 11: 20.0 h, template at 0:20, 0 labels, 0 report episodes, 62 s
+  ltafdb 103: 24.0 h, template at 47:40, 1 labels, 0 report episodes, 71 s
+  ltafdb 110: 23.8 h, template at 0:10, 0 labels, 0 report episodes, 63 s
+  ltafdb 112: 24.0 h, template at 9:40, 0 labels, 0 report episodes, 65 s
+  ltafdb 113: 23.6 h, template at 0:10, 0 labels, 0 report episodes, 62 s
+  ltafdb 117: 15.9 h, template at 2:31:10, 1 labels, 0 report episodes, 54 s
+  ltafdb 116: 23.6 h, template at 0:10, 1 labels, 2 report episodes, 62 s
+  ltafdb 118: 23.8 h, template at 4:12:00, 0 labels, 1 report episodes, 65 s
+  ltafdb 12: 24.1 h, template at 0:20, 0 labels, 0 report episodes, 65 s
+  ltafdb 120: 23.8 h, template at 0:10, 0 labels, 0 report episodes, 63 s
+  ltafdb 122: 23.4 h, template at 0:10, 0 labels, 0 report episodes, 62 s
+  ltafdb 13: 19.9 h, template at 0:10, 0 labels, 0 report episodes, 51 s
+  ltafdb 15: 23.9 h, template at 0:10, 0 labels, 0 report episodes, 62 s
+  ltafdb 16: 24.0 h, template at 3:50, 0 labels, 15 report episodes, 66 s
+  ltafdb 17: 24.5 h, template at 2:50, 0 labels, 0 report episodes, 72 s
+  ltafdb 19: 24.0 h, template at 0:10, 0 labels, 0 report episodes, 63 s
+  ltafdb 20: 24.3 h, template at 0:10, 0 labels, 0 report episodes, 65 s
+  ltafdb 201: 24.0 h, template at 0:10, 0 labels, 0 report episodes, 62 s
+  ltafdb 202: 23.4 h, template at 0:10, 0 labels, 0 report episodes, 69 s
+  ltafdb 204: 20.8 h, template at 0:10, 0 labels, 0 report episodes, 61 s
+  ltafdb 206: 20.8 h, template at 47:40, 0 labels, 0 report episodes, 58 s
+  ltafdb 205: 23.4 h, template at 0:10, 0 labels, 0 report episodes, 64 s
+  ltafdb 207: 23.8 h, template at 23:30, 0 labels, 0 report episodes, 66 s
+  ltafdb 208: 23.9 h, template at 0:10, 0 labels, 0 report episodes, 64 s
+  ltafdb 21: 20.9 h, template at 0:10, 0 labels, 0 report episodes, 53 s
+  ltafdb 23: 23.5 h, template at 0:10, 0 labels, 0 report episodes, 63 s
+  ltafdb 30: 6.1 h, template at 0:10, 0 labels, 0 report episodes, 17 s
+  ltafdb 24: 24.0 h, template at 1:10, 0 labels, 7 report episodes, 63 s
+  ltafdb 25: 18.3 h, template at 0:30, 0 labels, 0 report episodes, 51 s
+  ltafdb 26: 18.2 h, template at 0:10, 0 labels, 0 report episodes, 46 s
+  ltafdb 32: 20.4 h, template at 0:10, 0 labels, 0 report episodes, 53 s
+  ltafdb 33: 24.0 h, template at 13:20, 0 labels, 0 report episodes, 65 s
+  ltafdb 35: 23.7 h, template at 0:10, 0 labels, 0 report episodes, 59 s
+  ltafdb 34: 23.9 h, template at 0:10, 0 labels, 0 report episodes, 67 s
+  ltafdb 37: 19.9 h, template at 0:10, 0 labels, 0 report episodes, 47 s
+  ltafdb 38: 24.0 h, template at 0:10, 0 labels, 0 report episodes, 59 s
+  ltafdb 42: 20.9 h, template at 0:10, 13 labels, 1 report episodes, 56 s
+  ltafdb 39: 24.0 h, template at 0:10, 0 labels, 0 report episodes, 65 s
+  ltafdb 43: 23.6 h, template at 0:10, 0 labels, 0 report episodes, 63 s
+  ltafdb 44: 25.0 h, template at 4:00, 0 labels, 0 report episodes, 72 s
+  ltafdb 47: 23.8 h, template at 0:10, 1 labels, 0 report episodes, 60 s
+  ltafdb 45: 23.6 h, template at 25:40, 0 labels, 0 report episodes, 75 s
+  ltafdb 48: 24.0 h, template at 2:10, 0 labels, 0 report episodes, 69 s
+  ltafdb 49: 22.7 h, template at 0:20, 0 labels, 0 report episodes, 59 s
+  ltafdb 51: 24.2 h, template at 0:10, 0 labels, 0 report episodes, 64 s
+  ltafdb 54: 22.9 h, template at 0:10, 0 labels, 0 report episodes, 66 s
+  ltafdb 55: 23.9 h, template at 0:10, 0 labels, 0 report episodes, 65 s
+  ltafdb 58: 23.9 h, template at 0:10, 0 labels, 2 report episodes, 64 s
+  ltafdb 56: 24.1 h, template at 9:00, 0 labels, 0 report episodes, 74 s
+  ltafdb 60: 22.3 h, template at 0:10, 0 labels, 0 report episodes, 62 s
+  ltafdb 62: 24.8 h, template at 9:50, 0 labels, 0 report episodes, 72 s
+  ltafdb 65: 23.9 h, template at 0:10, 0 labels, 0 report episodes, 65 s
+  ltafdb 64: 23.6 h, template at 0:10, 0 labels, 0 report episodes, 67 s
+  ltafdb 68: 23.7 h, template at 7:21:00, 9 labels, 0 report episodes, 75 s
+  ltafdb 69: 22.8 h, template at 0:10, 0 labels, 0 report episodes, 72 s
+  ltafdb 71: 23.9 h, template at 0:10, 0 labels, 0 report episodes, 68 s
+  ltafdb 70: 23.5 h, template at 0:10, 0 labels, 0 report episodes, 71 s
+  ltafdb 72: 24.3 h, template at 3:50, 0 labels, 0 report episodes, 70 s
+  ltafdb 74: 23.6 h, template at 0:10, 0 labels, 0 report episodes, 65 s
+  shdbaf 014: 24.0 h, template at 0:10, 0 labels, 13 report episodes, 64 s
+  shdbaf 105: 24.0 h, template at 0:10, 0 labels, 0 report episodes, 61 s
+  shdbaf 111: 24.0 h, template at 3:00, 0 labels, 0 report episodes, 62 s
+  shdbaf 113: 23.7 h, template at 1:20, 0 labels, 1 report episodes, 61 s
+  shdbaf 127: 24.0 h, template at 0:30, 8 labels, 17 report episodes, 60 s
+  shdbaf 138: 24.0 h, template at 1:20, 1 labels, 0 report episodes, 61 s
+
+cudb 4.7 h, vfdb 10.5 h, svdb 34.0 h, nsrdb 384.2 h, ltafdb 1590.9 h, shdbaf 143.7 h
+records without a template (no label): 7 of 213
+
+SVT and AFL episodes of 30 s or more (77)
+set    record  label     start   dur  rate  det  alike  onset  stab    AF    lz template     1     4
+vfdb   426     SVT       29:52    42    91  156     0%      -    44  100%  0.23   before     -     -
+vfdb   426     SVT       30:39    33    99  158     2%   -55%    44  100%  0.01   before     -     -
+vfdb   607     SVT       31:35   205   117   71     1%    58%    52  100%     -   before     -     -
+vfdb   611     SVT        0:00  1196    95   94    91%      -    12    0%  0.03    after     -     -
+ltafdb 116     SVT    18:46:29    43   118  107   100%    43%    32  100% -0.21   before     -     -
+ltafdb 116     SVT    18:50:22    37   114  109   100%    38%    28  100% -0.23   before     -     -
+ltafdb 116     SVT    18:53:59    39   118  109   100%    40%    24  100% -0.01   before     -     -
+ltafdb 39      SVT     8:17:43    39   138  138   100%    -1%    10  100%  0.05   before     -     -
+ltafdb 42      SVT     5:09:16    33   163  163   100%    -1%     4  100% -0.31   before     -    19
+ltafdb 42      SVT     5:25:17    37   167  167   100%    16%     4  100% -0.44   before     -     -
+ltafdb 42      SVT     5:43:11    37   161  163   100%    24%     4  100%  0.08   before     -     -
+ltafdb 47      SVT     9:04:16   330   135  133    99%    34%     8  100% -0.70   before     -    24
+ltafdb 58      SVT     1:05:37    83    98   94   100%    27%    12    0%     -   before     -     -
+ltafdb 58      SVT     2:05:53    50    96   94   100%      -     8    0%     -   before     -     -
+ltafdb 58      SVT     2:29:50    73    96   92    99%    30%     8    0%     -   before     -     -
+ltafdb 58      SVT     5:12:49    61    98   97   100%     3%    12   17% -0.23   before     -     -
+ltafdb 58      SVT     5:20:13    40    93   93   100%      -    12    0%     -   before     -     -
+ltafdb 58      SVT     5:21:58   135    97   93   100%      -     8    0%     -   before     -     -
+ltafdb 58      SVT     5:27:31   122   143   94   100%    29%    16    0%     -   before     -     -
+ltafdb 58      SVT     5:29:34   170    98   95    99%      -    12    0%     -   before     -     -
+ltafdb 58      SVT     5:56:09    51    99   91   100%      -     8    0%     -   before     -     -
+ltafdb 58      SVT     5:57:17    58   167   91   100%    29%     8    0%     -   before     -     -
+ltafdb 58      SVT     5:59:53    58    96   93   100%    33%     8    0%     -   before     -     -
+ltafdb 58      SVT     6:03:43    44    97   94   100%    10%     8    0%     -   before     -     -
+ltafdb 58      SVT     6:22:58   141   102   97   100%      -    12    0% -0.95   before     -     -
+ltafdb 58      SVT     8:39:50    35    99   97   100%    38%     8    0%     -   before     -     -
+ltafdb 58      SVT     8:41:19   140    94   94   100%    41%    12    0%     -   before     -     -
+ltafdb 58      SVT     8:43:40    92    96   94   100%      -    12    0%     -   before     -     -
+ltafdb 58      SVT     8:45:14   238    96   94   100%      -    12    0%     -   before     -     -
+ltafdb 58      SVT     8:50:14    34    97   96   100%    35%    20    0%     -   before     -     -
+ltafdb 58      SVT    10:04:31    57    97   96    98%      -     8    0%     -   before     -     -
+ltafdb 58      SVT    11:00:18    71    96   96   100%    33%    12    0%     -   before     -     -
+ltafdb 58      SVT    11:01:31    38    97   96   100%      -     8    0%     -   before     -     -
+ltafdb 58      SVT    11:02:28   166    97   96   100%      -    16    0%     -   before     -     -
+ltafdb 58      SVT    18:07:48    69   149   93   100%    33%     8    0%     -   before     -     -
+ltafdb 58      SVT    18:10:18    33   169   93   100%    44%    12    0%     -   before     -     -
+shdbaf 014     SVT     9:21:22   492   116  115   100%    28%     4    0% -1.00   before     -     -
+shdbaf 014     SVT     9:31:02   114   114  114   100%    25%     4    7% -0.72   before     -     -
+shdbaf 014     SVT     9:34:02    60   115  114   100%    41%     4    0% -0.85   before     -     -
+shdbaf 014     SVT    10:30:59   192   115  115   100%    20%     4    0% -0.85   before     -     -
+shdbaf 105     SVT     5:17:44   970   214  106   100%    31%     4  100% -0.78   before     -     -
+shdbaf 105     SVT     5:34:10   124   217  110   100%    35%    12  100% -0.82   before     -     -
+shdbaf 111     SVT        3:52    43   254   96   100%    -5%   120  100%  0.65   before     -     -
+shdbaf 111     SVT       10:33    54   273  122   100%   -11%   120  100%  0.27   before     -     -
+shdbaf 111     SVT       12:27    89   263  120    99%    18%    68  100%  0.33   before     -     -
+shdbaf 111     SVT       13:58    45   217  126   100%   -13%    80  100%  0.30   before     -     -
+shdbaf 111     SVT       34:41  4495   246  109   100%   -16%   100  100%  0.46   before     -     -
+shdbaf 111     SVT     1:50:57  2415   259  109   100%    15%   112  100%  0.46   before     -     -
+shdbaf 111     SVT     2:31:22   643   254  100   100%    32%   112  100%  0.44   before     -     -
+shdbaf 111     SVT     2:43:06  2201   250  113   100%    16%   100  100%  0.40   before     -     -
+shdbaf 111     SVT     3:22:30  2697   231  118   100%    13%    96  100%  0.33   before     -     -
+shdbaf 113     SVT       24:04  1176   136  135    81%    14%     4   49% -0.98   before     -     -
+shdbaf 127     SVT        7:05    31   101  100   100%    51%     8    0% -0.09   before     -     -
+shdbaf 127     SVT       12:02    64   149  149    99%   -62%    80    0%  0.15   before     -     -
+shdbaf 127     SVT       16:56    30    97   96   100%    44%    12  100%     -   before     -     -
+shdbaf 127     SVT       35:48    55    99   99   100%    32%    12   18%     -   before     -     -
+shdbaf 127     SVT       43:38    41    96   95   100%     7%     8    0%     -   before     -     -
+shdbaf 127     SVT       59:32    33   151  142   100%     1%    72   46%  0.29   before    63    63
+shdbaf 127     SVT     1:02:33    61   134  119    98%    11%   132   67%  0.65   before     -     -
+shdbaf 127     SVT     1:13:48   102   147  136   100%    24%    48  100%  0.27   before     -   117
+shdbaf 127     SVT     1:25:32   346   170  169    98%     7%    36  100%  0.03   before     -    43
+shdbaf 127     SVT     1:33:58    72   172  172   100%    47%     8  100%  0.30   before     -    37
+shdbaf 127     SVT     1:57:17  2567   144  140    99%    39%    76  100%  0.15   before     -    48
+shdbaf 127     SVT     2:49:34   733   165  161    99%    16%    76  100%  0.04   before     -    46
+shdbaf 127     SVT     3:04:36    59   152  154    99%    28%    52  100%  0.32   before     -     -
+shdbaf 127     SVT     3:07:57   113   167  167   100%    31%     8  100% -0.14   before     -    73
+shdbaf 127     SVT     3:15:39    55   102  102    99%    40%     8  100% -0.12   before     -     -
+shdbaf 127     SVT     3:47:56  6146   156  144   100%    47%    68   62%  0.11   before    14    14
+shdbaf 127     SVT     5:34:24    33   125  123   100%     8%   102  100%  0.35   before     -     -
+shdbaf 127     SVT     5:41:42   152    98   94   100%     7%     4  100%     -   before     -     -
+shdbaf 138     SVT     3:08:45   453   149  149    99%   -23%     4  100% -0.98   before     -     -
+shdbaf 138     SVT     9:45:48    49   143  143   100%    18%     4  100% -0.28   before     -     -
+shdbaf 138     AFL    10:28:12   899   150  150   100%    39%     4  100% -0.98   before     -     -
+shdbaf 138     SVT    11:30:08   117   150  149   100%      -     4  100% -0.51   before     -     -
+shdbaf 138     SVT    22:19:13    60   155  155   100%      -     4  100% -0.09   before     -     -
+shdbaf 138     SVT    22:39:05    32   149  149   100%   -36%     4  100%  0.02   before     -     -
+shdbaf 138     SVT    22:46:47   234   147  146   100%      -     4  100% -0.86   before     -     -
+(rate: on the signal; det: from the detector; alike: beats keeping the template (C 0.9,
+ size); onset: drop at the first run over 100 near the start; stab: ms; AF: share of its decisions
+ RhythmNet blocked; lz: median Lorenz AF score, -1 to 1, over 0 is AF; 1, 4: seconds to
+ the label of rows 1 and 4 below, '-' none)
+
+SVT episodes of 30 s or more: 76. Reached 150 bpm in some 30 s: 17 (the rest stay under the label's line: the report's, not the label's)
+set    record      start   dur  peak  at150    alike  regular    onset       VT   not AF   Lorenz    reach   beforeorganized   abrupt onset150    1    2    5    6    7    8    9   10  why 1 / 2 / 5 / 6 / 7 / 8 / 9 / 10
+vfdb   426         29:52    42   162    32s       0%      54%      69%       8%       0%       0%      92%       0%       0%      69%      15%    -    -    -    -    -    -    -    -  alike+not AF / alike / alike+Lorenz / alike+Lorenz / alike+Lorenz / alike+Lorenz+before / alike+RR ok / alike+RR ok
+vfdb   426         30:39    33   163    18s       0%      29%       0%       0%       0%      43%     100%       0%       0%      14%       0%    -    -    -    -    -    -    -    -  alike+onset+VT+not AF / alike+onset+VT / alike+onset+VT / alike+regular+onset+VT / alike+onset+VT / alike+onset+VT+before / alike+VT+RR ok / alike+VT+RR ok
+ltafdb 42        5:09:16    33   164    30s     100%     100%       0%     100%       0%     100%     100%       0%       0%     100%     100%    -    -    -   19    -    -   19   19  onset+not AF / onset / onset / - / onset / before / - / -
+ltafdb 42        5:25:17    37   167    25s     100%      80%      80%     100%       0%     100%     100%      80%       0%      80%       0%    -   23   23    -   23    -   23   23  not AF / - / - / onset / - / onset / - / -
+ltafdb 42        5:43:11    37   162    25s     100%      80%     100%     100%       0%       0%      80%       0%       0%     100%       0%    -   19    -    -    -    -    -    -  not AF / - / Lorenz / onset+Lorenz / Lorenz / onset+Lorenz / RR ok / RR ok
+ltafdb 47        9:04:16   330   153    10s     100%     100%       0%     100%       0%     100%     100%       0%       0%     100%     100%    -    -    -   24    -   19   19   19  onset+not AF / onset / onset / - / onset / - / - / -
+shdbaf 127         12:02    64   163    10s     100%     100%       0%     100%     100%       0%     100%       0%       0%     100%       0%    -    -    -    -    -    -    -    -  onset / onset / onset+Lorenz / onset+Lorenz / onset+Lorenz / onset+Lorenz / RR ok / RR ok
+shdbaf 127       1:13:48   102   167    15s     100%     100%       0%     100%       0%       0%     100%     100%       0%     100%       0%    -    -    -    -    -    -    -    -  onset+not AF / onset / onset+Lorenz / onset+Lorenz / onset+Lorenz / onset+Lorenz / RR ok / RR ok
+shdbaf 127       1:25:32   346   176   120s     100%      50%      58%     100%       0%      42%     100%       0%       0%      88%      79%    -   43   43   43   43   43   43   43  not AF / - / - / - / - / - / - / -
+shdbaf 127       1:33:58    72   173    50s     100%      70%      40%     100%       0%       0%     100%       0%       0%      40%      20%    -   52    -    -    -    -    -    -  not AF / - / Lorenz / Lorenz / Lorenz / Lorenz+before / RR ok / RR ok
+shdbaf 127       1:57:17  2567   183   450s     100%      63%      57%     100%       0%      54%      89%       1%       1%      92%      57%    -   23  143   53  143  958   53   58  not AF / - / - / - / - / - / - / -
+shdbaf 127       2:49:34   733   185   205s     100%      61%      12%     100%       0%      76%      93%       5%       0%      66%      73%    -   26   26   46   26    -   26   26  not AF / - / - / - / - / before / - / -
+shdbaf 127       3:04:36    59   151     5s     100%     100%     100%     100%       0%       0%     100%       0%       0%     100%       0%    -   49    -    -    -    -    -    -  not AF / - / Lorenz / onset+Lorenz / Lorenz / onset+Lorenz+before / RR ok / RR ok
+shdbaf 127       3:07:57   113   175    55s     100%      64%      27%     100%       0%     100%      91%       0%       0%      82%      36%    -    -    -   73    -    -   53   88  not AF / onset / onset / - / onset / before / - / -
+shdbaf 127       3:47:56  6146   179  1170s     100%      62%      43%     100%      31%      59%      90%       2%       1%      74%      59%   14   14   14   14   14 1309   14   14  - / - / - / - / - / - / - / -
+shdbaf 138       3:08:45   453   151   135s     100%     100%       0%     100%       0%     100%       0%       0%       0%     100%       0%    -    -    -    -    -    -  270  270  onset+not AF / onset / onset / onset / onset+reach / onset / - / -
+shdbaf 138      22:19:13    60   155    40s     100%      88%       0%     100%       0%      75%       0%       0%       0%       0%       0%    -    -    -    -    -    -   32    -  onset+not AF / onset / onset / onset / onset+reach / onset / - / abrupt
+(peak: fastest 30 s inside it, from the detector; at150: time at 150 bpm or more; each check: share
+ of those decisions it passed, judged as row 5 judges them; onset150: the onset as
+ before, at the 150 crossing; 1, 2, 5, 6, 7, 8, 9, 10: seconds to the label of those rows below, '-' none; why: the check that
+ failed most there, '-' when one decision passed them all)
+
+LABEL (150 bpm). Episodes labelled / episodes. SVT150: of the SVT episodes of 30 s or more that
+reached 150 bpm. Unsafe: labels touching VT or VF. False per 24 h.
+    configuration                  SVT>=30s  SVT150  SVT<30s AFL>=30s  unsafe     cudb     vfdb     svdb    nsrdb   ltafdb   shdbaf
+1   label: all checks                  2/76    1/17   1/2929      0/1       0     0.00     0.00     0.00     0.00     0.00     0.00
+2   label: no AF check                 9/76    8/17  12/2929      1/1       0     5.14     0.00     0.71     0.00     0.27     0.17
+3   label: no VT check                 2/76    1/17   1/2929      0/1       0     0.00     0.00     0.00     0.00     0.00     0.00
+4   label: first run (neither)        10/76    9/17  25/2929      0/1      17    10.29     0.00     0.00     0.00     2.53     0.67
+5   label: Lorenz, not RhythmNet       5/76    5/17  10/2929      1/1       0     0.00     0.00     0.71     0.00     0.09     0.17
+6   label: Lorenz, as run before       7/76    7/17  19/2929      0/1       0    10.29     0.00     0.00     0.00     1.89     0.67
+7   label: Lorenz, 150 within 30 s     5/76    5/17  10/2929      0/1       0     0.00     0.00     0.71     0.00     0.09     0.17
+8   label: onset 150, slower before     4/76    4/17  14/2929      0/1       0     0.00     0.00     0.00     0.00     0.17     0.17
+9   doctor report: SVT/AFL            10/76   10/17  21/2929      1/1       9    30.87     0.00     0.71     0.12     3.39     0.67
+10  doctor report: abrupt start or end     9/76    9/17  18/2929      1/1       0     0.00     0.00     0.71     0.00     0.14     0.50
+
+Unsafe labels, 'label: all checks': 0
+
+Unsafe labels, 'label: onset 150, slower before': 0 (its 30 s touches VT or VF)
+
+Unsafe entries, 'doctor report: abrupt start or end': 0 (its 30 s touches VT or VF)
+
+Unsafe entries, 'doctor report: SVT/AFL': 9 (its 30 s touches VT or VF)
+  ltafdb 204 7:17:55 in VT: rate 167, regular 36 ms, lz -0.25, start -31%, end 6%
+  ltafdb 204 7:38:50 in VT: rate 160, regular 32 ms, lz -0.09, start -34%, end -26%
+  ltafdb 204 8:40:55 in VT: rate 171, regular 40 ms, lz -0.14, start 1%, end -41%
+  ltafdb 204 8:47:50 in VT: rate 175, regular 36 ms, lz -0.24, start -40%, end -33%
+  ltafdb 204 8:49:15 in VT: rate 168, regular 36 ms, lz -0.15, start -40%, end -33%
+  ltafdb 204 9:25:05 in VT: rate 163, regular 24 ms, lz -0.30, start -33%, end -54%
+  ltafdb 204 10:15:30 in VT: rate 166, regular 32 ms, lz -0.38, start -28%, end -37%
+  ltafdb 204 11:02:25 in VT: rate 160, regular 36 ms, lz -0.12, start -11%, end -6%
+  ltafdb 206 45:05 in VT: rate 188, regular 20 ms, lz -0.01, start -72%, end -44%
+
+False labels, 'label: all checks': 0
+
+False labels, 'label: no AF check': 21 (18 in AF, 1 in UNKNOWN, 1 in unlabelled, 1 in NSR; most first, time and rhythm label)
+  ltafdb 206: 7  12:15 AF (lz 0.24), 39:30 AF (lz 0.31), 3:59:05 AF (lz 0.46), 9:01:10 AF (lz 0.44), 16:19:10 AF (lz 0.54), 17:50:10 AF (lz 0.50) ...
+  ltafdb 117: 3  1:14:00 AF (lz 0.10), 1:15:15 AF (lz 0.03), 1:18:05 AF (lz 0.01)
+  ltafdb 204: 2  1:28:45 AF (lz 0.26), 11:16:15 AF (lz 0.45)
+  cudb cu26: 1  7:12 UNKNOWN (lz 0.38)
+  svdb 809: 1  17:45 unlabelled (lz -0.80)
+  ltafdb 08: 1  3:09:55 NSR (lz -0.36)
+  ltafdb 113: 1  9:43:05 AF (lz 0.14)
+  ltafdb 116: 1  11:29:45 AF (lz 0.10)
+  ltafdb 54: 1  12:08:25 AF (lz 0.25)
+  ltafdb 64: 1  22:30:40 AF (lz 0.22)
+  ltafdb 72: 1  5:05:40 AF (lz 0.21)
+  shdbaf 138: 1  5:26:05 AF (lz -0.17)
+
+False labels, 'label: Lorenz, not RhythmNet': 8 (6 in AF, 1 in unlabelled, 1 in NSR; most first, time and rhythm label)
+  ltafdb 117: 2  1:16:00 AF (lz -0.06), 1:18:10 AF (lz -0.04)
+  svdb 809: 1  17:45 unlabelled (lz -0.80)
+  ltafdb 08: 1  3:09:55 NSR (lz -0.36)
+  ltafdb 113: 1  9:43:15 AF (lz 0.00)
+  ltafdb 54: 1  12:08:45 AF (lz -0.02)
+  ltafdb 64: 1  22:31:15 AF (lz -0.02)
+  shdbaf 138: 1  5:26:05 AF (lz -0.17)
+
+False labels, 'label: Lorenz, 150 within 30 s': 8 (6 in AF, 1 in unlabelled, 1 in NSR; most first, time and rhythm label)
+  ltafdb 117: 2  1:16:00 AF (lz -0.06), 1:18:10 AF (lz -0.04)
+  svdb 809: 1  17:45 unlabelled (lz -0.80)
+  ltafdb 08: 1  3:09:55 NSR (lz -0.36)
+  ltafdb 113: 1  9:43:15 AF (lz 0.00)
+  ltafdb 54: 1  12:08:45 AF (lz -0.02)
+  ltafdb 64: 1  22:31:15 AF (lz -0.02)
+  shdbaf 138: 1  5:26:05 AF (lz -0.17)
+
+False labels, 'label: onset 150, slower before': 12 (12 in AF; most first, time and rhythm label)
+  ltafdb 68: 9  37:20 AF (lz -0.43), 4:04:05 AF (lz -0.25), 4:17:55 AF (lz -0.11), 4:20:50 AF (lz -0.20), 14:37:50 AF (lz -0.34), 19:57:45 AF (lz -0.01) ...
+  ltafdb 103: 1  7:15:00 AF (lz -0.40)
+  ltafdb 117: 1  3:05 AF (lz -0.20)
+  shdbaf 138: 1  22:16:20 AF (lz -0.48)
+
+False labels, 'doctor report: SVT/AFL': 238 (225 in AF, 12 in NSR, 1 in unlabelled; most first, time and rhythm label)
+  ltafdb 68: 100  0:50 AF (lz -0.41), 2:35 AF (lz -0.37), 6:50 AF (lz -0.13), 17:40 AF (lz -0.27), 19:45 AF (lz -0.38), 31:05 AF (lz -0.14) ...
+  ltafdb 204: 71  3:41:25 AF (lz -0.10), 3:43:30 AF (lz -0.06), 4:32:55 AF (lz -0.10), 4:35:15 AF (lz -0.20), 4:35:55 AF (lz -0.25), 4:38:45 AF (lz -0.03) ...
+  ltafdb 117: 17  0:40 AF (lz -0.01), 4:10 AF (lz -0.19), 6:15 AF (lz -0.17), 9:35 AF (lz -0.09), 17:40 AF (lz -0.02), 20:05 AF (lz -0.07) ...
+  ltafdb 103: 10  2:56:35 AF (lz -0.19), 2:59:10 AF (lz -0.40), 3:01:35 AF (lz -0.32), 7:12:25 AF (lz -0.03), 7:15:00 AF (lz -0.40), 7:16:10 AF (lz -0.23) ...
+  ltafdb 55: 8  21:43:35 AF (lz -0.20), 22:05:05 AF (lz -0.11), 22:06:15 AF (lz -0.08), 22:09:15 AF (lz -0.24), 22:25:40 AF (lz -0.01), 22:34:40 AF (lz -0.01) ...
+  cudb cu08: 4  1:48 NSR (lz -0.50), 3:22 NSR (lz -0.54), 5:48 NSR (lz -0.25), 6:45 NSR (lz -0.42)
+  ltafdb 17: 3  18:51:30 AF (lz -0.02), 18:53:10 AF (lz -0.27), 23:14:35 AF (lz -0.37)
+  ltafdb 206: 3  7:50 AF (lz -0.04), 40:50 AF (lz -0.08), 3:03:10 AF (lz -0.00)
+  ltafdb 42: 3  5:34:30 AF (lz 0.00), 5:48:55 AF (lz -0.02), 5:49:45 AF (lz -0.08)
+  ltafdb 45: 3  29:05 NSR (lz -0.27), 30:10 NSR (lz -0.27), 35:25 NSR (lz -0.20)
+  shdbaf 138: 3  5:26:05 AF (lz -0.17), 5:29:55 AF (lz -0.03), 22:14:15 AF (lz -0.05)
+  cudb cu26: 2  0:42 NSR (lz -0.31), 1:48 NSR (lz -0.25)
+  nsrdb 19830: 2  44:20 NSR (lz -0.84), 55:35 NSR (lz -1.00)
+  ltafdb 64: 2  21:42:30 AF (lz -0.05), 22:31:15 AF (lz -0.02)
+  ltafdb 72: 2  3:59:25 AF (lz -0.00), 4:31:25 AF (lz -0.03)
+
+False labels, 'doctor report: abrupt start or end': 13 (8 in AF, 4 in NSR, 1 in unlabelled; most first, time and rhythm label)
+  ltafdb 45: 3  29:05 NSR (lz -0.27), 30:10 NSR (lz -0.27), 35:25 NSR (lz -0.20)
+  ltafdb 117: 2  1:16:00 AF (lz -0.06), 1:18:10 AF (lz -0.04)
+  shdbaf 138: 2  5:26:05 AF (lz -0.17), 5:29:55 AF (lz -0.03)
+  svdb 809: 1  17:45 unlabelled (lz -0.80)
+  ltafdb 08: 1  3:09:55 NSR (lz -0.36)
+  ltafdb 113: 1  9:43:15 AF (lz 0.00)
+  ltafdb 54: 1  12:08:45 AF (lz -0.02)
+  ltafdb 64: 1  22:31:15 AF (lz -0.02)
+  shdbaf 113: 1  13:10 AF (lz -0.16)
+
+Lorenz score at the labels of row 2 (label: no AF check); the rule calls AF over 0
+labels            n  unscored    min  median    max
+SVT/AFL          60         0  -1.00    0.01   0.44
+false in AF      18         0  -0.17    0.23   0.54
+false, other      3         0  -0.80   -0.36   0.38
+unsafe            0         0      -       -      -
+AF over           -0.8    -0.6    -0.4    -0.2     0.0
+SVT kept          3/60    3/60    3/60   14/60   29/60
+AF blocked       18/18   18/18   18/18   18/18   17/18
+other blocked      2/3     2/3     2/3     1/3     1/3
+ (development patients only: a cut-off picked from this table needs fresh data to confirm it)
+
+REPORT (over 100 bpm), ANSI/AAMI EC57 episode and duration statistics, gross
+                    ESe  ESe>=30s    E+P    DSe    D+P  episodes  unsafe     cudb     vfdb     svdb    nsrdb   ltafdb   shdbaf
+detected           0.00      0.08   0.10   0.05   0.15       212       2     5.14     2.29     4.94     8.74     0.44     1.67
+PSVT (ended)       0.00      0.07   0.24   0.03   0.20        62       0     0.00     0.00     2.82     1.69     0.14     1.17
+Lorenz: detected   0.01      0.22   0.21   0.09   0.25       306       1    10.29     2.29     4.24     8.81     1.00     4.01
+Lorenz: PSVT       0.01      0.14   0.42   0.05   0.32       107       0     0.00     0.00     1.41     1.75     0.26     2.50
+(reference SVT episodes: 3005, 76 of 30 s or more; E+P and D+P count
+ SVT and AFL as true; the last columns are false episodes per 24 h)
+ (the Lorenz rows: the same report with the Lorenz score in RhythmNet's place)
+  unsafe report episode (detected): vfdb 430 3:35 to 6:20 touches VT
+  unsafe report episode (detected): vfdb 430 3:35 to 6:20 touches VT
+  unsafe report episode (Lorenz: detected): vfdb 430 3:35 to 6:20 touches VT
+
+FAST NARROW RHYTHM, the alert: 'label: onset 150, slower before'
+  SAFETY   0 labels touching VT or VF  ->  PASS (none allowed)
+  NSRDB    0.00 false labels per 24 h  ->  PASS (at most 0.29)
+  ALERT  ->  PASS
+
+DOCTOR REPORT row 'doctor report: abrupt start or end': the report (a report entry, never an alert)
+  SAFETY   0 entries touching VT or VF (none allowed)  ->  PASS
+  SVT150   9/17 SVT episodes that reached 150 bpm entered;  SVT>=30s 9/76;  AFL>=30s 1/1
+  false entries per 24 h: cudb 0.00, vfdb 0.00, svdb 0.71, nsrdb 0.00, ltafdb 0.14, shdbaf 0.50
+  REPORT  ->  PASS
+
+DOCTOR REPORT row 'doctor report: SVT/AFL': reported, for comparison
+  SAFETY   9 entries touching VT or VF (none allowed)  ->  FAIL
+  SVT150   10/17 SVT episodes that reached 150 bpm entered;  SVT>=30s 10/76;  AFL>=30s 1/1
+  false entries per 24 h: cudb 30.87, vfdb 0.00, svdb 0.71, nsrdb 0.12, ltafdb 3.39, shdbaf 0.67
+
+WHAT THE PATIENT AND THE DOCTOR GET during each SVT episode of 30 s or more, whatever its name (76)
+set    record      start   dur  peak   SVT  rate  AF/AFL   any  entry  abrupt  150  gets (entry / abrupt)
+vfdb   426         29:52    42   162     -     -       -     -      -       -  yes  fast line / fast line
+vfdb   426         30:39    33   163     -     -       -     -      -       -  yes  fast line / fast line
+vfdb   607         31:35   205    79     -     -       -     -      -       -  yes  fast line / fast line
+vfdb   611          0:00  1196   101     -     -       -     -      -       -  yes  fast line / fast line
+ltafdb 116      18:46:29    43   109     -     -       -     -      -       -   no  rest / rest
+ltafdb 116      18:50:22    37   109     -     -       -     -      -       -   no  rest / rest
+ltafdb 116      18:53:59    39   109     -     -       -     -      -       -   no  rest / rest
+ltafdb 39        8:17:43    39   138     -     -       -     -      -       -   no  rest / rest
+ltafdb 42        5:09:16    33   164     -     -       -     -     19      19  yes  entry / entry
+ltafdb 42        5:25:17    37   167     -     -       -     -     23      23  yes  entry / entry
+ltafdb 42        5:43:11    37   162     -     -       -     -      -       -  yes  fast line / fast line
+ltafdb 47        9:04:16   330   153    19     -       -    19     19      19  yes  alert / alert
+ltafdb 58        1:05:37    83    96     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        2:05:53    50    94     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        2:29:50    73    94     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        5:12:49    61   106     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        5:20:13    40    93     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        5:21:58   135    95     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        5:27:31   122    96     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        5:29:34   170    98     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        5:56:09    51    92     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        5:57:17    58    93     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        5:59:53    58    94     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        6:03:43    44    94     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        6:22:58   141   102     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        8:39:50    35    98     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        8:41:19   140    97     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        8:43:40    92    95     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        8:45:14   238   100     -     -       -     -      -       -   no  rest / rest
+ltafdb 58        8:50:14    34    96     -     -       -     -      -       -   no  rest / rest
+ltafdb 58       10:04:31    57    96     -     -       -     -      -       -   no  rest / rest
+ltafdb 58       11:00:18    71    96     -     -       -     -      -       -   no  rest / rest
+ltafdb 58       11:01:31    38    96     -     -       -     -      -       -   no  rest / rest
+ltafdb 58       11:02:28   166    98     -     -       -     -      -       -   no  rest / rest
+ltafdb 58       18:07:48    69    95     -     -       -     -      -       -   no  rest / rest
+ltafdb 58       18:10:18    33    92     -     -       -     -      -       -   no  rest / rest
+shdbaf 014       9:21:22   492   120     -     -       -     -      -       -   no  rest / rest
+shdbaf 014       9:31:02   114   114     -     -       -     -      -       -   no  rest / rest
+shdbaf 014       9:34:02    60   117     -     -       -     -      -       -   no  rest / rest
+shdbaf 014      10:30:59   192   116     -     -       -     -      -       -   no  rest / rest
+shdbaf 105       5:17:44   970   124     -     -       -     -      -       -   no  rest / rest
+shdbaf 105       5:34:10   124   116     -     -       -     -      -       -   no  rest / rest
+shdbaf 111          3:52    43   102     -     -       -     -      -       -   no  rest / rest
+shdbaf 111         10:33    54   120     -     -       -     -      -       -   no  rest / rest
+shdbaf 111         12:27    89   126     -     -       -     -      -       -   no  rest / rest
+shdbaf 111         13:58    45   129     -     -       -     -      -       -   no  rest / rest
+shdbaf 111         34:41  4495   134     -     -       -     -      -       -   no  rest / rest
+shdbaf 111       1:50:57  2415   129     -     -       -     -      -       -   no  rest / rest
+shdbaf 111       2:31:22   643   122     -     -       -     -      -       -   no  rest / rest
+shdbaf 111       2:43:06  2201   133     -     -       -     -      -       -   no  rest / rest
+shdbaf 111       3:22:30  2697   143     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 113         24:04  1176   137     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 127          7:05    31   102     -     -       -     -      -       -   no  rest / rest
+shdbaf 127         12:02    64   163     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 127         16:56    30    96     -     -       -     -      -       -   no  rest / rest
+shdbaf 127         35:48    55    99     -     -       -     -      -       -   no  rest / rest
+shdbaf 127         43:38    41    95     -     -       -     -      -       -   no  rest / rest
+shdbaf 127         59:32    33   143     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 127       1:02:33    61   128     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 127       1:13:48   102   167     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 127       1:25:32   346   176    43     -       -    43     43      43  yes  alert / alert
+shdbaf 127       1:33:58    72   173     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 127       1:57:17  2567   183   958    68       -    68     53      58  yes  alert / alert
+shdbaf 127       2:49:34   733   185     -   486       -   486     26      26  yes  alert / alert
+shdbaf 127       3:04:36    59   151     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 127       3:07:57   113   175     -     -       -     -     53      88  yes  entry / entry
+shdbaf 127       3:15:39    55   104     -     -       -     -      -       -   no  rest / rest
+shdbaf 127       3:47:56  6146   179  1309     -       -  1309     14      14  yes  alert / alert
+shdbaf 127       5:34:24    33   129     -     -       -     -      -       -   no  rest / rest
+shdbaf 127       5:41:42   152    96     -     -       -     -      -       -   no  rest / rest
+shdbaf 138       3:08:45   453   151     -     -       -     -    270     270  yes  entry / entry
+shdbaf 138       9:45:48    49   144     -     -       -     -      -       -   no  rest / rest
+shdbaf 138      11:30:08   117   150     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 138      22:19:13    60   155     -     -       -     -     32       -  yes  entry / fast line
+shdbaf 138      22:39:05    32   149     -     -       -     -      -       -  yes  fast line / fast line
+shdbaf 138      22:46:47   234   150     -     -       -     -      -       -  yes  fast line / fast line
+(seconds from the episode's start, '-' none, '?' RhythmNet not run. SVT: the label, row 'label: onset 150, slower before';
+ rate: the notification at 180 bpm or more held 30 s; AF/AFL: RhythmNet's alert, at most one a day;
+ any: the first of the three; entry: the doctor's report entry, row 'doctor report: SVT/AFL';
+ abrupt: the same with row 'doctor report: abrupt start or end'; 150: the report's fast-rate line, 150 or more
+ over 17 beats. No quality gate here: the rate columns are an upper bound)
+
+                                               report row: SVT/AFL    report row: abrupt
+                                             reached 150       all reached 150       all
+an alert, any name                                 5/17      5/76        5/17      5/76 
+  of them, named SVT (the label)                   4/17      4/76        4/17      4/76 
+  of them, the rate notification                   2/17      2/76        2/17      2/76 
+  of them, AF/AFL                                  0/17      0/76        0/17      0/76 
+no alert, an entry in the doctor's report          5/17      5/76        4/17      4/76 
+no alert, the report's 150 line only               7/17     16/76        8/17     17/76 
+none of these (the report grades the rate)         0/17     50/76        0/17     50/76 
+(an episode can get more than one alert, so the three 'of them' rows can add up to more)
+
+CANDIDATE 'label: all checks', the same bars (reported, does not set the exit code)
+  SAFETY   0 labels touching VT or VF  ->  PASS (none allowed)
+  NSRDB    0.00 false labels per 24 h  ->  PASS (at most 0.29)
+  ltafdb   0.00 false labels per 24 h (reported)
+  shdbaf   0.00 false labels per 24 h (reported)
+  svdb     0.00 false labels per 24 h (reported)
+  SVT150   1/17 SVT episodes that reached 150 bpm labelled (reported)
+  CANDIDATE  ->  PASS
+
+CANDIDATE 'label: Lorenz, not RhythmNet', the same bars (reported, does not set the exit code)
+  SAFETY   0 labels touching VT or VF  ->  PASS (none allowed)
+  NSRDB    0.00 false labels per 24 h  ->  PASS (at most 0.29)
+  ltafdb   0.09 false labels per 24 h (reported)
+  shdbaf   0.17 false labels per 24 h (reported)
+  svdb     0.71 false labels per 24 h (reported)
+  SVT150   5/17 SVT episodes that reached 150 bpm labelled (reported)
+  CANDIDATE  ->  PASS
+
+CANDIDATE 'label: Lorenz, 150 within 30 s', the same bars (reported, does not set the exit code)
+  SAFETY   0 labels touching VT or VF  ->  PASS (none allowed)
+  NSRDB    0.00 false labels per 24 h  ->  PASS (at most 0.29)
+  ltafdb   0.09 false labels per 24 h (reported)
+  shdbaf   0.17 false labels per 24 h (reported)
+  svdb     0.71 false labels per 24 h (reported)
+  SVT150   5/17 SVT episodes that reached 150 bpm labelled (reported)
+  CANDIDATE  ->  PASS
+
+CANDIDATE 'label: Lorenz, as run before', the same bars (reported, does not set the exit code)
+  SAFETY   0 labels touching VT or VF  ->  PASS (none allowed)
+  NSRDB    0.00 false labels per 24 h  ->  PASS (at most 0.29)
+  ltafdb   1.89 false labels per 24 h (reported)
+  shdbaf   0.67 false labels per 24 h (reported)
+  svdb     0.00 false labels per 24 h (reported)
+  SVT150   7/17 SVT episodes that reached 150 bpm labelled (reported)
+  CANDIDATE  ->  PASS
+
+1503 s

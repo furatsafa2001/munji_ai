@@ -2,7 +2,7 @@
 
 Status (29 November 2026): every item of the client's list (MUNJI AI
 Abnormalities, CM5) is handled in `munji_ai/decision/decision_layer.py`;
-`tests/test_decision_layer.py` checks each rule (117 checks) and is the case
+`tests/test_decision_layer.py` checks each rule (152 checks) and is the case
 list the Dart port must reproduce. No alert needs anything typed in by the
 patient or a doctor.
 
@@ -26,7 +26,7 @@ ECG from 30 s before to 30 s after.
 | AF, suspected atrial flutter | "AF/AFL" after 4 of 6 windows, at most once a day; AF burden in the report | warning | rhythm model | `docs/model_card_rhythm_en.md` |
 | SVT | "fast_narrow": a sudden fast regular rhythm with the patient's own beat shape | warning | fast narrow tracker | `docs/fast_narrow_rhythm.md` |
 | SVT in a patient whose own beat is wide | sent as "WCT, possible VT" | critical | tracker + wide-baseline model | `docs/wide_baseline.md` |
-| VT, fast | "VF/VT" after 4 of 6 windows | critical | ShockableNet | `docs/model_card_shockable_en.md` |
+| VT, fast | "VF/VT" after 4 of 6 windows (an own-beat check against tremor is off: the first version failed its safety bar; the second, the notch sign, waits for its bars) | critical | ShockableNet | `docs/model_card_shockable_en.md`, `docs/own_beat_check.md`, `docs/notch_sign.md` |
 | VT, slower (about 100 to 150 bpm) | "WCT, possible VT": over 100 bpm, 80% of beats unlike the patient's own, held 30 s | critical | template comparator | `docs/template_comparator.md` |
 | VF | "VF/VT" | critical | ShockableNet | |
 | Wide-complex tachycardia | "WCT, possible VT" (any of the three paths above, or the beat model's PVCs held 30 s) | critical | comparator, beat model, tracker + wide baseline | treated as VT until proven otherwise |
@@ -35,6 +35,7 @@ ECG from 30 s before to 30 s after.
 | Ventricular bigeminy / trigeminy | episodes (3 cycles or more) | report | beat model | |
 | PACs | count | report | beat model | |
 | Artifact | quality gate before every model; size check on the comparator's beats; "check the patch" notice on lead-off | info | gate, comparator, lead-off | `docs/model1_quality_gate.md` |
+| (device) Small signal | patient's QRS on the patch-on template under 0.5 mV: "small_signal" asks the patient to move the patch; still small after the move: "small_signal_persistent" tells the caregiver rate alerts are less reliable. No alert is turned off | info | patch-on template | `docs/small_qrs.md`; Philips (QRS over 0.5 mV); EC13 |
 
 ## One event, one alert
 
@@ -45,6 +46,8 @@ ECG from 30 s before to 30 s after.
 - While a VF/VT or WCT episode is open, the SVT path is held: a rhythm that
   might be VT is never called SVT.
 - A VF/VT alert during a WCT episode is still sent (VT turning into VF).
+- (Own-beat check, off: a VF/VT episode it held would hold no other alert,
+  its ECG kept and listed for the doctor.)
 - The three WCT paths share one episode: one WCT alert per event. The episode
   ends 30 s after the rule last held; a later event alerts again.
 - A wide-baseline SVT alert is sent as WCT even after a tachycardia warning
@@ -54,7 +57,7 @@ ECG from 30 s before to 30 s after.
 
 | Call | When | What |
 |---|---|---|
-| `on_shockable` | every 2.5 s | P(shockable), the rate report, gate, lead-off |
+| `on_shockable` | every 2.5 s | P(shockable), the rate report, gate, lead-off, and the window's sharp peaks from the notch sign (own-beat check, `rules/notch_sign.py`) |
 | `on_rhythm` | every rhythm window | P(NSR, AF, other), gate, lead-off |
 | `on_rate` | every rate window | the rate engine's findings, gate, lead-off |
 | `on_beats` | every beat window | the beat model's beats |
@@ -64,6 +67,10 @@ ECG from 30 s before to 30 s after.
 
 ## Known limits
 
+- Strong tremor (Parkinsonian, 4 to 9 Hz, 6 dB or stronger on the patch)
+  raises false VF/VT alerts: 15 per 24 h of tremor at 6 dB in the tremor
+  stress test (`docs/tremor_stress.md`). The fix tried so far failed its
+  safety bar and is off.
 - The gate passes some noise: about 0.30 comparator alerts per 24 h in that
   noise (the gate owner is told; the size check removes the worst of it).
 - IVCD: the wide-baseline model calls 44% of it wide; left anterior fascicular

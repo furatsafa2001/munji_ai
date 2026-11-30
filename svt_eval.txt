@@ -1,0 +1,45 @@
+rule        SVT named by origin (config: 150 bpm, 80% N or PAC, no 3 PVCs in a row, ShockableNet quiet at 0.56, not AF)
+shockable   checkpoints/shock_cv_aha: 5 fold models, out of fold
+rhythm      checkpoints/rhythm_final/rhythm_net.pt
+beat model  checkpoints/beat_segmenter.pt  epoch 12  val beat F1 0.882
+gate        checkpoints/quality_gate.pt  P(usable) >= 0.9 (mean of 5 s sub-windows)
+
+arrhythmia recordings ...
+  svdb      10/68      13 s
+  svdb      20/68      27 s
+  svdb      30/68      48 s
+  svdb      40/68      62 s
+  svdb      50/68      81 s
+  svdb      60/68      94 s
+  svdb      68/68     105 s
+  cudb      10/33      29 s
+  cudb      20/33      51 s
+  cudb      30/33      73 s
+  cudb      33/33      78 s
+  vfdb      10/18     119 s
+  vfdb      18/18     154 s
+
+======================================================================
+Safety: VT or VF annotated in a window named SVT (must be 0)
+  dataset   records  VT/VF episodes  named SVT  windows
+  svdb           68               0          0        0
+  cudb           33              51          1        2
+  vfdb           18              92          0        0
+
+Detection: SVT episodes (annotation "(SVTA")
+  dataset   episodes  named    150+ held 17 beats  named
+  vfdb             6      0                     0      0
+  Only episodes of 150 bpm or more held over a tachy run can be named.
+
+Other rhythms named SVT (rate windows, by annotation)
+  unannotated    131
+  NSR            126
+  AFL is inside the SVT definition (2015 ACC/AHA/HRS); AF and NSR are not.
+
+  first unannotated windows named SVT: svdb/809 at 1080 s; svdb/809 at 1082 s; svdb/809 at 1085 s; svdb/809 at 1088 s; svdb/809 at 1090 s; svdb/809 at 1092 s; svdb/809 at 1095 s; svdb/809 at 1098 s; svdb/848 at 40 s; svdb/848 at 42 s
+
+  first NSR windows named SVT: cudb/cu07 at 160 s; cudb/cu07 at 162 s; cudb/cu07 at 165 s; cudb/cu07 at 168 s; cudb/cu07 at 170 s; cudb/cu07 at 172 s; cudb/cu07 at 175 s; cudb/cu07 at 178 s; cudb/cu07 at 180 s; cudb/cu08 at 40 s
+
+  first VT/VF windows named SVT: cudb/cu07 at 182 s; cudb/cu07 at 185 s
+
+Turn SVT naming on (config.SVT_NAMING_ENABLED) only if safety is 0.

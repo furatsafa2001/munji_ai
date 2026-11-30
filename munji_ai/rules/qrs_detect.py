@@ -34,7 +34,8 @@ including "no R-peak after an exceptionally high R-peak":
     refractory        231 ms (up to 260 bpm)
     T-wave check      a peak within 360 ms whose mean slope over 70 ms is
                       under 60% of the last QRS's (the paper: within 360 ms
-                      OR half the mean RR; here AND, see below)
+                      OR half the mean RR; here AND, see below). OFF: see
+                      the end of this docstring.
     learning phase    the first 2 s: threshold 1 = max / 3, threshold 2 =
                       mean / 2
 
@@ -44,8 +45,34 @@ Added here, not in either paper, and labelled as ours:
   - re-learning: when nothing has been accepted for the stall time plus 2 s,
     the original learning phase is re-run on the last 2 s. Measured need: an
     artifact burst 840x a QRS in the integrated signal leaves even the stall
-    rule's threshold 17x too high, and the levels never come down otherwise;  is what keeps the stall rule and re-learning, both permissive by
-design, from turning noise or P waves into beats during a real pause.
+    rule's threshold 17x too high, and the levels never come down otherwise;
+  - the patient's QRS size: the median of the last 8 beats accepted the normal
+    way that look like the patient's beat (half to 1.5 times the usual size,
+    at a plausible interval). A recovered beat (search-back, stall rule,
+    re-learning) must be at least half of it. This is what keeps the stall
+    rule and re-learning, both permissive by design, from turning noise or P
+    waves into beats during a real pause.
+  - the size known from patch-on (ref_amp_mv, 30 Nov 2026): the size memory
+    starts from the patient's own QRS, read on the patch-on template, instead
+    of from whatever beat comes first in the window; and a beat under EC13's
+    must-count size (0.5 mV) is accepted the normal way only if it is at least
+    half of that size too. Measured need (docs/patient_qrs_size.md): one large
+    beat at a window's start made every smaller paced beat after it
+    unrecoverable (PTB-XL paced records), and a window holding only the P waves
+    of ventricular standstill (0.20-0.30 mV) read as a normal rate, because
+    the window learned the P waves as its beats. Without ref_amp_mv the
+    detector is unchanged.
+
+The T-wave check is off (T_WAVE_CHECK = False). From 31 October a test line
+(`is_t = False`) left in by mistake turned it off while this page said it was
+on. Turning it back on was tested on 30 November against bars fixed
+beforehand (docs/patient_qrs_size.md, run 1): the rate within EC13 rose on
+Icentia11k (0.946 to 0.956) and 2 more alerts were caught, but false alerts
+rose too (NSRDB 2.44 to 2.57, Icentia11k 110.6 to 112.7 per 24 h), so it
+stays off. Every rate result since 31 October was measured with it off.
+The patient's size (ref_amp_mv) failed its bar in the same run (alerts lost
+on Icentia11k) and is not used by the app; without it the detector is as
+before.
 
 Processing is offline and zero-phase (sosfiltfilt) like the rest of the
 model path; the decisions run in time order. The paper's 60 ms flattop
@@ -58,6 +85,8 @@ from __future__ import annotations
 import numpy as np
 from scipy import signal as sig
 
+from ..config import QRS_MUST_COUNT_MV
+
 BAND_HZ = (5.0, 18.0)          # Pan-Tompkins++ (PT: 5-15 Hz)
 INTEGRATION_MS = 150.0         # moving-window integration
 REFRACTORY_MS = 231.0          # Pan-Tompkins++: up to 260 bpm (PT: 200 ms)
@@ -67,6 +96,7 @@ SEARCHBACK_RR = 1.66           # x mean of the last 8 RR intervals
 SEARCHBACK_SEC = 1.0           # Pan-Tompkins++: or 1 s, whichever comes first
 STALL_SEC = 1.4                # Pan-Tompkins++: no QRS for 1.4 s after a huge peak
 LEARN_SEC = 2.0
+T_WAVE_CHECK = False           # off: kept off by the 30 Nov 2026 test (module docstring)
 LOCATE_MS = 75.0               # R located at the band-passed maximum within this
 AMP_HALF_MS = 60.0             # amplitude read over +/- this (as the rate engine)
 AMP_RECOVER_FRACTION = 0.5     # ours: recovered beats >= half the usual QRS
@@ -86,7 +116,7 @@ def _preprocess(x: np.ndarray, fs: int):
 
 
 def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
-               count_rejected: bool = False):
+               count_rejected: bool = False, ref_amp_mv: float | None = None):
     """R-peak sample indices.
 
     min_amp_mv: a peak is accepted as a QRS only if the signal around it is
@@ -94,6 +124,11 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
     the decisions, so a sub-floor peak counts as noise and never resets the
     signal level. With count_rejected=True, also returns how many otherwise
     accepted peaks the floor turned down.
+
+    ref_amp_mv: the patient's own QRS size, peak to valley in mV, read on the
+    patch-on template (rate_engine.patient_qrs_mv). The size memory starts
+    from it, and a beat under QRS_MUST_COUNT_MV (0.5 mV, EC13) is accepted
+    only if it is at least half the remembered size. None: as before.
     """
     x = np.asarray(x, dtype=np.float64)
     empty = np.array([], dtype=np.int64)
@@ -127,9 +162,12 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
         return min_amp_mv is None or amp(c) > min_amp_mv
 
     # The patient's own QRS size: median of the last 8 beats accepted the
-    # normal way, leaving out anything over 3x that median so a burst of
-    # artifact cannot enter it. Ours, not in the papers; see module docstring.
-    amp_mem: list[float] = []
+    # normal way that look like the patient's beat (remember below), so a
+    # burst of artifact cannot enter it. Ours, not in the papers; see module
+    # docstring. With the size known from patch-on, the memory starts from it.
+    known = ref_amp_mv is not None and np.isfinite(ref_amp_mv) and (
+        min_amp_mv is None or ref_amp_mv > min_amp_mv)
+    amp_mem: list[float] = [float(ref_amp_mv)] if known else []
 
     def remember(c):
         """Add a beat to the size memory only if it looks like a sinus beat:
@@ -154,6 +192,11 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
         if not amp_mem:
             return True
         return amp(c) >= AMP_RECOVER_FRACTION * float(np.median(amp_mem))
+
+    def sized_ok(c):
+        """With the patient's size known: a beat under EC13's must-count size
+        must also be at least half the patient's usual QRS."""
+        return not known or amp(c) >= QRS_MUST_COUNT_MV or like_this_patient(c)
 
     def slope(c):
         return float(np.mean(np.abs(d[max(0, c - slope_win):c + 1])))
@@ -225,14 +268,13 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
             # beat-to-beat variation, drops every other one (ours: AND).
             mid_cycle = rr is not None and rr < T_WAVE_MS / 1000.0 * fs and (
                 mrr is None or rr < 0.5 * mrr)
-            is_t = (mid_cycle and last_slope is not None
+            is_t = (T_WAVE_CHECK and mid_cycle and last_slope is not None
                     and slope(c) < T_SLOPE * last_slope)
-            is_t = False
-            if not is_t and big_enough(c):
+            if not is_t and big_enough(c) and sized_ok(c):
                 accept(c, fast=False)
                 remember(c)
             else:
-                rejected += int(not is_t)
+                rejected += int(not is_t and not big_enough(c))
                 npk = 0.125 * v + 0.875 * npk
         else:
             found = False

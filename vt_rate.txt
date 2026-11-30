@@ -1,0 +1,90 @@
+  cudb cu02: 11 VT windows, 5 VT episodes (0 of 30 s or more)
+  cudb cu03: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu04: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu05: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu06: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu07: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu08: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu09: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu10: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu11: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu12: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu13: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu14: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu15: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu16: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu17: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu19: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu20: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu21: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu22: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu23: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu24: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu25: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu26: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu27: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu28: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu29: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu30: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu31: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu32: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu33: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu34: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  cudb cu35: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  vfdb 419: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  vfdb 420: 113 VT windows, 3 VT episodes (2 of 30 s or more)
+  vfdb 422: 77 VT windows, 2 VT episodes (1 of 30 s or more)
+  vfdb 423: 182 VT windows, 1 VT episodes (1 of 30 s or more)
+  vfdb 424: 0 VT windows, 0 VT episodes (0 of 30 s or more)
+  vfdb 426: 22 VT windows, 4 VT episodes (0 of 30 s or more)
+  vfdb 427: 354 VT windows, 1 VT episodes (1 of 30 s or more)
+  vfdb 428: 17 VT windows, 3 VT episodes (1 of 30 s or more)
+  vfdb 429: 3 VT windows, 3 VT episodes (0 of 30 s or more)
+  vfdb 430: 135 VT windows, 6 VT episodes (1 of 30 s or more)
+  vfdb 602: 155 VT windows, 4 VT episodes (1 of 30 s or more)
+  vfdb 605: 11 VT windows, 1 VT episodes (0 of 30 s or more)
+  vfdb 607: 61 VT windows, 4 VT episodes (1 of 30 s or more)
+  vfdb 609: 2 VT windows, 1 VT episodes (0 of 30 s or more)
+  vfdb 610: 3 VT windows, 1 VT episodes (0 of 30 s or more)
+  vfdb 611: 361 VT windows, 1 VT episodes (1 of 30 s or more)
+  vfdb 614: 270 VT windows, 1 VT episodes (1 of 30 s or more)
+  vfdb 615: 14 VT windows, 5 VT episodes (0 of 30 s or more)
+
+1. Check, normal rhythm: 8138 windows wholly in NSR with a detector rate
+   regular by autocorrelation: 58%; of those, within 10% of the detector: 96%
+   VT windows, regular, with a detector rate: 1207; detector within 10%: 59%, detector lower by more than 10%: 35%
+   VF windows: 2479, irregular by autocorrelation: 49% (flutter is labelled VF and repeats)
+
+2. VT time by the new rate, minutes (windows labelled VT over half their length: 1791)
+   label training used                150+    100-150       <100  irregular    total
+   VT_FAST (shockable)                 9.0        0.3        0.5        8.2     17.9
+   VT_SLOW (not shockable)            17.7        2.1        1.8       15.7     37.2
+   VT, rate unread (left out)          3.9       15.6        0.0        0.0     19.5
+   all VT                             30.5       18.0        2.2       23.8     74.6
+
+3. Training: windows on the wrong side of 150 (share of each label's windows)
+   VT_SLOW    893 windows:   424 (47%) taught NOT shockable, but 150 or more
+   VT         469 windows:    94 (20%) left out, but 150 or more
+   VT_FAST    429 windows:    18 (4%) taught shockable, but under 150
+   Episodes, every length, by the band most of their windows fall in:
+   label            150+    100-150       <100  irregular  too short
+   VT_FAST             5          0          0          1         12
+   VT_SLOW             7          0          0          4          2
+   VT                  5          1          0          0          9
+
+4. VT episodes of 30 s or more (rates in bpm; bands: share of the episode's windows)
+   set   record     start   dur    label   old   det   new       150+    100-150       <100  irregular
+   vfdb  420        23:50   161       VT     -   165   170        77%        23%         0%         0%
+   vfdb  420        26:59   108  VT_FAST   200   195   195       100%         0%         0%         0%
+   vfdb  422        22:16   193  VT_SLOW   105   160   170        73%         1%         5%        20%
+   vfdb  423        14:58   456  VT_SLOW    94   165   164        16%         0%         6%        79%
+   vfdb  427        10:48   885  VT_FAST   156   149   231        44%         2%         3%        52%
+   vfdb  428        32:03    41       VT     -   224   226       100%         0%         0%         0%
+   vfdb  430        27:40   298  VT_SLOW    90   149   176        75%         9%         8%         8%
+   vfdb  602        20:47   387  VT_SLOW    76    66   205        30%         1%        10%        59%
+   vfdb  607        26:22   132  VT_SLOW   134   137   156        63%        29%         0%         8%
+   vfdb  611        19:56   904       VT     -   138   138         0%       100%         0%         0%
+   vfdb  614        23:44   676  VT_SLOW   124   156   205        54%         7%         1%        37%
+   old: the rate training used (_episode_bpm); det: the rate engine's detector; new: autocorrelation
+
+37 s

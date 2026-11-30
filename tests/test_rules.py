@@ -339,6 +339,40 @@ def main():
     check("every family's rule exists in CONFIRMATION",
           all(k in C.CONFIRMATION for k in RATE_FAMILIES.values()))
 
+    print("\n11. the T-wave check, and the patient's QRS size from patch-on (ref_amp_mv)")
+    from munji_ai.data import template_pairs as TP
+    from munji_ai.rules import qrs_detect as Q
+    check("the T-wave check is off (kept off by the 30 Nov 2026 test: more false alerts)", Q.T_WAVE_CHECK is False)
+    check("a QRS of 0.5 mV or more is always counted (EC13 must-count range)", C.QRS_MUST_COUNT_MV == 0.5)
+    for name, x in (("72 bpm", ecg(bpm=72)), ("P and T waves", ecg(bpm=60, p_mv=0.15)), ("quiet", quiet())):
+        a, b = R.analyse(x), R.analyse(x, ref_amp_mv=None)
+        check(f"no size given: unchanged ({name})", a.n_beats == b.n_beats and a.kinds() == b.kinds())
+    x = ecg(bpm=72)
+    a, b = R.analyse(x), R.analyse(x, ref_amp_mv=1.0)
+    check("a normal strip with the patient's own size: the same beats", a.n_beats == b.n_beats,
+          f"{a.n_beats} vs {b.n_beats}")
+    for p_mv in (0.20, 0.25, 0.30):
+        x = ecg(bpm=60, r_mv=0.0, t_mv=0.0, p_mv=p_mv, seed=5)
+        r0, r1 = R.analyse(x), R.analyse(x, ref_amp_mv=1.0)
+        check(f"a whole window of P waves {p_mv:.2f} mV (ventricular standstill), patient's QRS 1 mV -> asystole",
+              "asystole" in r1.kinds() and r1.n_beats == 0,
+              f"without the size {r0.n_beats} beats, {sorted(r0.kinds())}; with it {r1.n_beats}, {sorted(r1.kinds())}")
+    times = regular(0.5, 0.8, WIN - 0.4)
+    x = ecg(times=times[:1], r_mv=1.5, t_mv=0.3) + ecg(times=times[1:], r_mv=0.35, t_mv=0.1, seed=2, noise_mv=0.0)
+    r0, r1 = R.analyse(x), R.analyse(x, ref_amp_mv=0.35)
+    check("one large beat, then small (paced-like) beats of the patient's own size: 75 bpm, no asystole",
+          abs(r1.bpm - 75) <= max(0.1 * 75, 5) and "asystole" not in r1.kinds(),
+          f"with the size {r1.n_beats} beats, {r1.bpm:.0f} bpm; without it {r0.n_beats} beats, {sorted(r0.kinds())}")
+    r = R.analyse(ecg(bpm=70, r_mv=0.6), ref_amp_mv=2.0)
+    check("0.6 mV beats are counted even at under half the patient's 2 mV (EC13 must-count)",
+          abs(r.bpm - 70) <= 5, f"{r.n_beats} beats, {r.bpm:.0f} bpm")
+    r = R.analyse(ecg(bpm=70, r_mv=0.1, t_mv=0.0), ref_amp_mv=0.12)
+    check("a size under the EC13 floor is ignored: 0.1 mV beats still not counted", r.n_beats == 0, str(r.n_beats))
+    k = np.arange(201)
+    w = 1.2 * np.exp(-0.5 * ((k - 75) / 3.3) ** 2) - 0.2 * np.exp(-0.5 * ((k - 82) / 3.0) ** 2)
+    check("the patient's size is read on the wide template around its R", abs(TP.patient_qrs_mv(w, FS) - 1.32) < 0.05
+          and TP.patient_qrs_mv(None, FS) is None, f"{TP.patient_qrs_mv(w, FS):.3f}")
+
     print("\n" + ("ALL CHECKS PASSED" if ok else "FAILURES ABOVE"))
     return 0 if ok else 1
 

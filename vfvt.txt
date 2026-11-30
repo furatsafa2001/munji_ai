@@ -1,0 +1,40 @@
+fragments   found 472 in our VFDB copy (best correlation 0.8 or more); skipped test split 114, not found in VFDB (best correlation under 0.8) 2
+beat model  checkpoints/beat_segmenter.pt  epoch 12  val beat F1 0.882
+gate        checkpoints/quality_gate.pt  P(usable) >= 0.9 (mean of 5 s sub-windows)
+
+windows     VF 162, VTHR 58, VFL 44, VTTDP 19  from 17 VFDB records
+VFDB's own label of the same windows, by cardiologist class:
+  VF: VF 102, VT 60
+  VT: VT 58, VF 15, OTHER 4
+
+1. VF or VT by cardiologists: out-of-fold AUC by patient (95% CI, patients resampled)
+  candidate   model        AUC         95% CI   VFDB labels  same windows   flutter P(VT)
+  rate        logistic   0.788      0.65-0.91         0.493         0.781       0.50 (48%)
+  rate        forest     0.785      0.68-0.92         0.509         0.815       0.39 (43%)
+  published   logistic   0.946      0.89-0.99         0.593         0.944       0.51 (52%)
+  published   forest     0.936      0.87-0.99         0.602         0.942       0.33 (32%)
+  embeddings  logistic   0.669      0.36-0.88         0.782         0.678       0.27 (41%)
+  embeddings  forest     0.689      0.41-0.87         0.810         0.808       0.40 (23%)
+  all         logistic   0.767      0.50-0.95         0.830         0.787       0.30 (36%)
+  all         forest     0.845      0.71-0.94         0.821         0.900       0.39 (30%)
+  VFDB labels: the same features taught and scored on VFDB's label, on the windows
+  where VFDB says VF or VT; same windows: cardiologists' label on those windows.
+  Flutter: median P(VT), and the share that would be named VT.
+
+2. Naming with an abstain zone (published, logistic: the best AUC above, so a little optimistic)
+   VF below  VT from       named    wrong  VF named VT  VT named VF
+       0.50     0.50   239/239      11.7%           18           10
+       0.30     0.70   183/239       6.0%            6            5
+       0.20     0.80   144/239       2.8%            2            2
+       0.10     0.90    81/239       1.2%            0            1
+
+3. The beat model's shadow rule (decision_layer, 3 PVCs in a row -> VT, no beat -> VF)
+  truth     n    VT    VF  VF/VT
+  VF      162     7    16    139
+  VT       77    21     1     55
+  VFL      44     3     1     40
+  wrong names 8 of 45 named
+
+======================================================================
+best AUC 0.946 (published, logistic); the bar for a second stage is 0.85: reached.
+Naming goes on only with wrong names near zero, and first in shadow mode.
