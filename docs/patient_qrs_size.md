@@ -2,7 +2,9 @@
 
 Status (30 November 2026): run 1 done. **Both failed their bars**: the T-wave
 check stays off, and the patient's size is not adopted (the app does not pass
-it). Results: "Run 1" at the end.
+it). Results: "Run 1" below. Run 2 planned: the size only from 0.5 mV, on
+patients run 1 did not use, and the rate alerts behind the quality gate (bars
+fixed before running): "Run 2" at the end.
 
 ## Why
 
@@ -188,6 +190,63 @@ The reference alerts are the same rules on the annotated beats.)
 What it means: the paced-patient limit stays (model card); the standstill and
 pacing-pulse limits are written in `docs/rules_engine.md`. The size cut false
 alerts by half or more; why it lost alerts on Icentia11k is not known yet.
+
+## Run 2 (planned 30 November 2026): the size from 0.5 mV, fresh patients, behind the gate
+
+Fixed before running. Script: `experiments/rate_gate_eval.py`.
+
+**Why.**
+- Run 1 ran the rate engine without the quality gate, so its false alerts
+  (Icentia11k 110.6 per 24 h) are an upper bound. In the app a rate finding
+  needs a window the gate accepts, and so does an absence finding when the
+  lead status is unknown. The figure as deployed is not known.
+- In run 1 the size cut false alerts (NSRDB by 84%, Icentia11k by 45%) but
+  lost 9 of the 13 alerts caught on Icentia11k, all in 2 patients whose
+  patch-on QRS was under 0.5 mV (p00093 about 0.37 mV, p00205 0.12 to 0.42
+  mV). Under 0.5 mV the patient's own QRS is outside the range EC13 asks a
+  rate meter to count (0.5 to 5 mV), and Philips recommends over 0.5 mV for
+  arrhythmia monitoring. There the template's size is not a reference to
+  trust, and the small-signal notice asks the patient to move the patch
+  instead (`docs/small_qrs.md`).
+
+**The change tested ("size05").** The size from patch-on goes to the rate
+engine only when it is 0.5 mV or more (`config.QRS_MUST_COUNT_MV`). Under it
+the detector runs as now. Nothing else changes.
+
+**A second hypothesis, formed after seeing run 1.** So it is judged on
+patients run 1 did not use: 60 Icentia11k train or val patients (their first
+record, as at patch-on), drawn with seed 1, run 1's 20 left out (by its own
+draw and by its results file). NSRDB is used again; all its records are 1 mV
+or more, so there size05 is run 1's "size". The test split is not read.
+
+**Measured, no bar:** the rate engine as deployed ("now") behind the gate, on
+NSRDB and the fresh patients: rate within EC13, alerts caught, false alerts
+per 24 h; and the false alerts per hour by patch-on QRS size (under 0.5, 0.5
+to 1, 1 mV or more), with and without the gate. These replace the upper
+bounds in `docs/small_qrs.md` and in the limitations.
+
+**Bar S5, "size05" against "now":**
+- With the gate and without it, on NSRDB and on the fresh Icentia11k
+  patients, each (bar S's no-harm lines, unchanged):
+  - heart rate within EC13 not lower by more than 0.5 percentage points;
+  - no reference alert lost (alerts caught, all families, not fewer);
+  - false alerts per 24 h not higher by more than 0.1.
+- Synthetic, as bar S: a whole window of standstill P waves (0.20 to 0.30
+  mV) reads asystole for a patient QRS of 1 mV; no pacing-pulse setting
+  counted that "now" does not count.
+- Gain: on the fresh Icentia11k patients behind the gate, fewer false alerts
+  per 24 h than "now". Without a gain there is nothing to add it for.
+- Pass: adopted. The app passes the patch-on size from 0.5 mV (Furat, Dart
+  port), and `docs/rules_engine.md` says so. Fail: not adopted, written down
+  here.
+- Reported, not judged: run 1's "size" on the fresh patients.
+
+```
+python tests/test_rate_gate_eval.py
+caffeinate -i python experiments/rate_gate_eval.py
+```
+
+Results: `checkpoints/rate_gate/rate_gate_eval.json`.
 
 ## References
 

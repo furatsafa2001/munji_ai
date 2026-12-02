@@ -236,6 +236,22 @@ Lead-off
     4 lead-off windows in the last 6 raise one "check the patch" notice per
     episode.
 
+Poor signal (on_rate; code review I8)
+    A rate window the quality gate rejects pauses that window's rate, AF, WCT
+    and SVT alerts; pause, asystole and VF/VT keep running. When more than 2/3
+    of the rate windows ending in the last 30 s were rejected with the leads on
+    and no samples missing (9 of 12 at 2.5 s), the patient is asked once per
+    episode to press the patch on and keep still ("poor_signal"). The episode
+    ends after 30 s without a rejected window, as a lead-off episode does. The
+    doctor's report counts the rejected windows (poor_signal_windows).
+    Basis: IEC 60601-2-27 lists the technical alarm conditions that say the
+    monitor cannot work among its essential performance (208.6.6.2.104; a
+    hospital-monitor standard, the closest; its timing text was not available
+    to us). The rule is the published one of Philips's ST/AR arrhythmia
+    algorithm, "Cannot Analyze ECG": more than 2/3 of the time over the last
+    30 s noisy (application note "Arrhythmia monitoring algorithm"), applied to
+    our windows.
+
 Small signal (on_patch_template; docs/small_qrs.md)
     The patient's QRS on the patch-on template under 0.5 mV
     (config.SMALL_QRS_MV; Philips recommends over 0.5 mV for arrhythmia
@@ -262,7 +278,7 @@ The client's list (MUNJI AI Abnormalities, CM5) and what this layer does
     PVCs, couplets / triplets, bigeminy /        doctor's report
       trigeminy, PACs
     Artifact                                     the quality gate, the size check, "check the patch",
-                                                 the small-signal notice
+                                                 the small-signal and poor-signal notices
 """
 
 from __future__ import annotations
@@ -288,6 +304,7 @@ class DecisionConfig:
     af_episode_end: int = 40              # windows without AF (10 min) that close an episode
     af_realert_s: float = 24 * 3600.0     # at most one AF alert per this many seconds
     lead_off_rule: tuple = (4, 6)
+    poor_signal_rule: tuple = (9, 12)     # more than 2/3 of the rate windows of the last 30 s
     gate_shockable_on_quality: bool = False
     ventricular_hold: tuple = ("fast_narrow",)
     rate_episode_end: int = 6             # windows without the finding that close an episode
@@ -381,11 +398,13 @@ class DecisionLayer:
         self.vfvt_held: list = []             # (t, evidence), one per held episode
         self._af = _Episode(c.af_rule, c.af_episode_end)
         self._lead = _Episode(c.lead_off_rule, c.shock_episode_end)
+        self._poor = _Episode(c.poor_signal_rule, c.shock_episode_end)
         self._rate: dict = {}
         self._rate_level: dict = {}
         self.rate_report_windows: dict = {}
         self.no_data_windows = 0
         self.lead_off_windows = 0
+        self.poor_signal_windows = 0
         self._last_af_alert = -np.inf
         self.af_windows = 0
         self.rhythm_windows = 0
@@ -544,6 +563,14 @@ class DecisionLayer:
         elif lead_off is True:
             self.lead_off_windows += 1
         monitored = complete and lead_off is not True
+        poor = monitored and not usable
+        self.poor_signal_windows += int(poor)
+        notices = []
+        if self._poor.step(poor):
+            notices.append(Alert(t, "poor_signal", "info", "device",
+                                 "the heart signal is unclear; heart-rate, AF, WCT and SVT alerts are "
+                                 "paused until it clears; press the patch on and keep still",
+                                 {"audience": "patient"}))
 
         worst: dict = {}         # family -> most urgent finding that is sent
         graded: dict = {}        # family -> most severe report-only finding
@@ -594,7 +621,7 @@ class DecisionLayer:
                 continue
             out.append(Alert(t, f.kind, severity, "rate", f.detail,
                              {"value": float(f.value), "notify": f.notify}))
-        return self._emit(out)
+        return self._emit(notices + out)
 
     def on_beats(self, t: float, beats, usable: bool = True) -> list[Alert]:
         """One beat-model window. beats: [(time_s, "N" | "PAC" | "PVC")].
@@ -900,6 +927,7 @@ class DecisionLayer:
                 "rate_report_windows": {k: dict(v) for k, v in self.rate_report_windows.items()},
                 "no_data_windows": self.no_data_windows,
                 "lead_off_windows": self.lead_off_windows,
+                "poor_signal_windows": self.poor_signal_windows,
                 "beats": dict(self.beat_counts),
                 "pac_count": self.beat_counts["PAC"],
                 "pvc_burden": self._burden_report(),

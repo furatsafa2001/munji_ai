@@ -1,8 +1,9 @@
 # Paced patients: real paced ECG through MUNJI
 
-Status (30 November 2026): run 1 done. **P1 failed on PTB-XL** (the heart
+Status (1 December 2026): run 1 done. **P1 failed on PTB-XL** (the heart
 rate on paced records); P2 passed where it could be judged. Results and the
-next step: "Run 1" below.
+next step: "Run 1" below. Planned: the same questions on four long paced
+records (MITDB), "Long paced records" at the end.
 
 ## Why
 
@@ -20,8 +21,12 @@ wrong, from how monitors and pacemakers are known to interact:
 
 ## The data (experiments/pacemaker_survey.py, 30 November)
 
-Only outside the test split. MITDB's 4 paced records (102, 104, 107, 217) are
-test split and are not opened.
+Only outside the test split. On this branch every MITDB record is marked
+test; on main, the DS1/DS2 division of MITDB (de Chazal et al. 2004, as
+ANSI/AAMI EC57 recommends) puts the 4 paced records (102, 104, 107, 217) in
+neither half: they are no model's development or test data. Run 1 did not
+open them; the long-record check below does (decided 1 December). DS2 stays
+closed until the end-to-end test.
 - **SDDB 32**: a 24.3 h Holter tape (atr, audited), paced in 205 minutes
   (80% or more of the beats paced, 3.4 h) and mixed in 3; the rest of the tape
   is the same patient unpaced: the control. Its VFDB excerpt (990 to 1026
@@ -162,3 +167,42 @@ QRS size from the patch-on template given to the rate engine. Plan, bars and
 the four-version run: `docs/patient_qrs_size.md`. **Both failed their bars**
 (run 1, 30 November): the paced rate did not improve (85%), the limit stays,
 and the model cards now name it.
+
+## Long paced records (MITDB), planned 1 December
+
+PTB-XL's paced records are 10 s long, and the detector's size memory is
+learned anew in every 40 s window from its first beats; the app runs it on a
+continuous recording. Whether the 85% holds there is not known.
+
+**Data.** MITDB 102, 104, 107 and 217: 30 min each, 360 Hz, the
+cardiologists' beat labels ('/' paced, 'f' fusion of paced and normal). Read
+on channel 0 (V5 in 102 and 104, MLII in 107 and 217) through the model
+path at 250 Hz. In neither half of the DS1/DS2 division (see "The data"); the
+script refuses any other MITDB record.
+
+**Measured, no bar: nothing here is adopted.**
+- **Rate:** the rate engine against the same rules on the labelled beats,
+  window by window: within EC13, as the mean per minute that is paced, mixed
+  or unpaced (as P1 on SDDB); false rate alerts, without and with the quality
+  gate. Versions now, size and size05 (`docs/patient_qrs_size.md`).
+- **Beats:** the detector on consecutive 40 s windows, each learning on its
+  own as in the app: labelled beats found within 150 ms (EC57), by label;
+  detections with no label; each label's QRS size.
+- **Emergency alerts (as P2):** the app's path (gate, ShockableNet as
+  deployed, the template comparator from the patch-on template): VF/VT or
+  WCT alerts with no ventricular event within 60 s.
+- **Width:** the wide-baseline model on the patch-on template.
+
+**What it decides:** the paced limit's wording (the share on long records
+beside PTB-XL's 85%), whether paced beats are missed on long records, and P2
+on two more hours of real paced ECG. A fix, if one is needed, is judged
+later on other data.
+
+```
+python tests/test_paced_long_eval.py
+python -m munji_ai.data.download mitdb        # only if data/raw/mitdb is not there
+caffeinate -i python experiments/paced_long_eval.py
+```
+
+Results: `checkpoints/pacemaker/paced_long_eval.json`.
+
