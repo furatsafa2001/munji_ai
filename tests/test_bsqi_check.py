@@ -32,6 +32,13 @@ def check(name, cond, detail=""):
     print(f"  {'PASS' if cond else 'FAIL'}  {name}" + (f"  ({detail})" if detail else ""))
 
 
+def snapshot(folder) -> dict:
+    """What a real output folder holds: each file and when it last changed (empty when there is none).
+    A run of the script in a test must leave it as it was, whatever real runs left there."""
+    p = Path(folder)
+    return {str(f): f.stat().st_mtime_ns for f in p.rglob("*")} if p.exists() else {}
+
+
 def every(start, stop, step):
     return (np.arange(start, stop, step) * FS).round().astype(np.int64)
 
@@ -217,6 +224,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         out = tmp / "out"
+        before = snapshot("checkpoints/bsqi_check")
         check("no quality gate: refused", B.main(["--gate-ckpt", str(tmp / "none.pt"), "--out", str(out)]) == 1)
         gate, r2, r3 = tmp / "gate.pt", tmp / "r2.json", tmp / "r3.json"
         gate.write_text("{}")
@@ -247,7 +255,7 @@ def main() -> int:
         check("a small run: every record, not judged (not 60 + 60 patients), written only to --out",
               rc == 0 and set(res.get("records", {})) == {"cinc/a100l", "sel/p00001_s00", "conf/p00002_s00"}
               and res.get("passed") is None and res.get("full") is False
-              and not Path("checkpoints/bsqi_check").exists(),
+              and snapshot("checkpoints/bsqi_check") == before,
               f"rc {rc}, {sorted(res.get('records', {}))}, notes {res.get('notes')}")
 
     print("\n" + ("ALL CHECKS PASSED" if ok else "SOME CHECKS FAILED"))

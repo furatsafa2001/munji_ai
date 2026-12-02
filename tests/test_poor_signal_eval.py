@@ -32,6 +32,13 @@ def check(name, cond, detail=""):
     print(f"  {'PASS' if cond else 'FAIL'}  {name}" + (f"  ({detail})" if detail else ""))
 
 
+def snapshot(folder) -> dict:
+    """What a real output folder holds: each file and when it last changed (empty when there is none).
+    A run of the script in a test must leave it as it was, whatever real runs left there."""
+    p = Path(folder)
+    return {str(f): f.stat().st_mtime_ns for f in p.rglob("*")} if p.exists() else {}
+
+
 def blocks(sec, bad=None):
     """The gate's P(usable) per block: 1 everywhere, 0 between bad = (start s, end s)."""
     p = np.ones(int(sec * FS) // BLK)
@@ -91,6 +98,7 @@ def main() -> int:
 
             print("\nThe script\n")
             out = tmp / "out"
+            before = snapshot("checkpoints/poor_signal_eval")
             check("no quality gate: refused", P.main(["--gate-ckpt", str(tmp / "none.pt"), "--out", str(out)]) == 1)
             gate, r2, r3 = tmp / "gate.pt", tmp / "r2.json", tmp / "r3.json"
             gate.write_text("{}")
@@ -110,7 +118,7 @@ def main() -> int:
             res = json.loads((out / P.OUT_FILE).read_text()) if (out / P.OUT_FILE).exists() else {}
             check("a small run: both records, written only to --out",
                   rc == 0 and set(res.get("records", {})) == {"sel/p00001_s00", "conf/p00002_s00"}
-                  and not Path("checkpoints/poor_signal_eval").exists(), f"rc {rc}, notes {res.get('notes')}")
+                  and snapshot("checkpoints/poor_signal_eval") == before, f"rc {rc}, notes {res.get('notes')}")
         finally:
             P.RG.gate_blocks = keep
 

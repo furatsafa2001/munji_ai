@@ -35,6 +35,13 @@ def check(name, cond, detail=""):
     print(f"  {'PASS' if cond else 'FAIL'}  {name}" + (f"  ({detail})" if detail else ""))
 
 
+def snapshot(folder) -> dict:
+    """What a real output folder holds: each file and when it last changed (empty when there is none).
+    A run of the script in a test must leave it as it was, whatever real runs left there."""
+    p = Path(folder)
+    return {str(f): f.stat().st_mtime_ns for f in p.rglob("*")} if p.exists() else {}
+
+
 def write_gudb(root: Path, subject: int, task: str, x_mv, labels):
     d = root / f"subject_{subject:02d}" / task
     d.mkdir(parents=True, exist_ok=True)
@@ -340,11 +347,12 @@ def main() -> int:
             root = Path(tmp) / "gudb"
             x, idx = T.ecg(120.0, [1.2], seed=14)
             write_gudb(root, 0, "sitting", x, idx)
+            before = snapshot("checkpoints/detector_compare")
             rc = D.main(["--gudb-only", "--no-download", "--gudb", str(root), "--workers", "1", "--out", str(out)])
             res = json.loads((out / D.OUT_FILE_4).read_text()) if (out / D.OUT_FILE_4).exists() else {}
             check("a quick look on GUDB runs every candidate and writes only to --out",
                   rc == 0 and set(res.get("records", {}).get("gudb/s00_sitting", {}).get("cand", {})) == set(D.CANDIDATES)
-                  and res.get("full") is False and not Path("checkpoints/detector_compare").exists())
+                  and res.get("full") is False and snapshot("checkpoints/detector_compare") == before)
             check("no quality gate: refused", D.main(["--gate-ckpt", str(Path(tmp) / "none.pt"), "--out", str(out)]) == 1)
             gate, r2, r3 = Path(tmp) / "gate.pt", Path(tmp) / "r2.json", Path(tmp) / "r3.json"
             for f in (gate, r2, r3):
