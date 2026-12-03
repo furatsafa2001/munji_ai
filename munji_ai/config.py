@@ -560,7 +560,8 @@ FAST_NARROW_LABEL = False
 # Windows the rate engine runs on, derived from the definitions above, not
 # chosen. 40 s holds a 30 s sustained run whole (40 - 2.5 > 30), and so also a
 # gap longer than 6 s and a 5-beat run at any rate a heart can hold. Latency is
-# the definition itself (30 s, or the gap) plus at most one stride.
+# the definition itself (30 s, or the gap) plus at most one stride; brady and
+# pause alerts wait 10 to 17.5 s more for the beat model check (BEAT_CHECK).
 RULES_WINDOW_SEC = 40.0
 RULES_STRIDE_SEC = 2.5
 
@@ -577,6 +578,30 @@ CONFIRMATION = {
     "af": (4, 6),
     "fast_narrow": (1, 1),
 }
+
+# ------------------------------------------------------- beat model check
+# Before a brady or pause finding is sent, the beat model's beats in the same
+# 40 s window go through the rate engine's own rules (rules/beat_check.py,
+# DecisionLayer.on_beat_check). A brady finding is kept only if those beats
+# give a brady finding too; a pause only if they give a pause or an asystole.
+# Asystole is never held: it is sent when its window comes. Tachycardia and
+# the rest are not checked. Insertable cardiac monitors add a second look of
+# this kind before a pause alert is sent (Medtronic AccuRhythm AI, a cloud
+# filter of pause and AF alerts). The rule passed its bars, fixed before each
+# run, twice: experiments/beat_check_eval.py and beat_check_more.py (300 new
+# Icentia11k patients: false alerts per 24 h 112.6 -> 94.8; EDB 25% fewer; no
+# true alarm lost on CinC 2015 or labelled alert lost on any source).
+BEAT_CHECK = True
+# The beats of a rate window are final once the beat window that starts in its
+# last 10 s has ended: 10 to 17.5 s after the rate window ends (beat windows
+# 20 s every 10 s, rate windows every 2.5 s). Brady and pause findings wait for
+# that. Derived, not chosen: a finding waits at most one beat window, then is
+# sent unchecked, so a stalled beat model never holds a rate alert back longer.
+BEAT_CHECK_MAX_WAIT_SEC = WINDOW_SEC["beat"]
+# Each beat is placed on the signal band-passed over this much either side of
+# it. Measured: the same band-pass as over the whole recording, to about 1e-14
+# (tests/test_beat_check.py), so the app places beats as the evaluation did.
+BEAT_CHECK_PAD_SEC = 3.0
 
 # ShockableNet's operating threshold on P(shockable); an alert also needs
 # CONFIRMATION["vf"]. Chosen on full-day cross-validation with the per-window
