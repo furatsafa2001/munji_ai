@@ -114,12 +114,16 @@ RR_MEMORY_RANGE = (0.6, 1.6)   # ours: ... and arriving at this fraction of the 
 #   refractory, relearn: refractory               within REFRACTORY_MS of the beat before
 #   T wave                                        the T-wave check (off)
 #   relearn: undone                               a re-learning found nothing and the old levels came back
+#   memory: first, memory: added                  a beat accepted the normal way enters the size memory
+#                                                   (first: the memory was empty; remember)
+#   memory: not added, size / interval            ... or stays out: its size, or its RR, unlike the usual
 TRACE_EVENTS = ("accepted: normal", "accepted: search-back", "accepted: relearn",
                 "floor", "search-back: floor", "relearn: floor",
                 "size rule", "search-back: size rule", "relearn: size rule",
                 "threshold", "search-back: threshold", "relearn: threshold",
                 "search-back took another beat", "refractory", "relearn: refractory", "T wave",
-                "relearn: undone")
+                "relearn: undone",
+                "memory: first", "memory: added", "memory: not added, size", "memory: not added, interval")
 
 
 def _preprocess(x: np.ndarray, fs: int):
@@ -150,9 +154,11 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
     only if it is at least half the remembered size. None: as before.
 
     trace: a list, for experiments/missed_beats_why.py. Every decision on
-    every candidate is appended to it as (candidate, its R, what happened),
-    in the order taken; what is one of TRACE_EVENTS. The beats returned are
-    the same with or without it (tests/test_qrs_trace.py).
+    every candidate is appended to it, in the order taken, as (candidate,
+    its R, what happened, its size in mV, the size memory's median in mV or
+    None when empty); what is one of TRACE_EVENTS. For a memory event the
+    median is the one before the beat went in. The beats returned are the
+    same with or without it (tests/test_qrs_trace.py).
     """
     x = np.asarray(x, dtype=np.float64)
     empty = np.array([], dtype=np.int64)
@@ -188,7 +194,8 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
     def note(c, what):
         """Record one decision when tracing; it changes nothing."""
         if trace is not None:
-            trace.append((int(c), r_at(c), what))
+            trace.append((int(c), r_at(c), what, amp(c),
+                          float(np.median(amp_mem)) if amp_mem else None))
 
     # The patient's own QRS size: median of the last 8 beats accepted the
     # normal way that look like the patient's beat (remember below), so a
@@ -207,12 +214,15 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
         if amp_mem:
             med = float(np.median(amp_mem))
             if not (AMP_MEMORY_RANGE[0] * med <= a <= AMP_MEMORY_RANGE[1] * med):
+                note(c, "memory: not added, size")
                 return
             if len(qrs) >= 3:
                 rr = qrs[-1] - qrs[-2]
                 mrr = float(np.mean(np.diff(qrs[-9:-1]))) if len(qrs) >= 3 else rr
                 if not (RR_MEMORY_RANGE[0] * mrr <= rr <= RR_MEMORY_RANGE[1] * mrr):
+                    note(c, "memory: not added, interval")
                     return
+        note(c, "memory: added" if amp_mem else "memory: first")
         amp_mem.append(a)
         del amp_mem[:-8]
 

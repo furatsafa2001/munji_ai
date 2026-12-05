@@ -3,7 +3,9 @@
     python tests/test_qrs_trace.py
 
 The trace must change no beat; each line it names must be the one that stopped the beat, on windows built so
-that one line does; and the experiment must run on fake records and change nothing outside --out.
+that one line does; the size memory replayed from the trace must be the one the detector held; each memory
+cause must come out on a window built to have it; and the experiment must run on fake records and change nothing
+outside --out.
 """
 
 import json
@@ -53,7 +55,7 @@ def snapshot(folder: str) -> dict:
 def main() -> int:
     print("The trace changes no beat\n")
     rng = np.random.default_rng(5)
-    same, n, seen = 0, 0, set()
+    same, n, seen, replayed, plain = 0, 0, set(), 0, 0
     for case in range(300):
         bpm = rng.uniform(25, 190)
         t = np.arange(rng.uniform(0.1, 1.0), 40, 60 / bpm)
@@ -70,7 +72,10 @@ def main() -> int:
         p2, r2 = Q.detect_qrs(x, FS, min_amp_mv=C.QRS_MIN_AMP_MV, count_rejected=True, ref_amp_mv=ref)
         n += 1
         same += bool(np.array_equal(p1, p2) and r1 == r2)
-        seen |= {w for _, _, w in trace}
+        seen |= {e[2] for e in trace}
+        if ref is None:                                  # the app's setting: the memory starts empty
+            plain += 1
+            replayed += bool(M.memory_at(trace)[1])
     check("300 random windows: the same beats and the same floor count, with the trace and without it", same == n,
           f"{same} of {n}")
     check("every event recorded is one of TRACE_EVENTS", seen <= set(Q.TRACE_EVENTS),
@@ -79,6 +84,8 @@ def main() -> int:
           "231 ms apart, and the T-wave check is off)",
           set(Q.TRACE_EVENTS) - seen <= {"refractory", "relearn: refractory", "T wave"},
           f"never seen: {sorted(set(Q.TRACE_EVENTS) - seen)}")
+    check("the memory replayed from the trace gives the median the detector held, at every event", replayed == plain,
+          f"{replayed} of {plain} windows")
 
     print("\nReading a trace\n")
     check("under the floor at any time: EC13 floor", M.reason_of(["threshold", "search-back: floor"]) == "EC13 floor")
@@ -89,8 +96,9 @@ def main() -> int:
     check("under the threshold every time: threshold",
           M.reason_of(["threshold", "search-back: threshold"]) == "threshold")
     check("only the refractory period: other", M.reason_of(["refractory"]) == "other")
-    tr = [(100, 95, "threshold"), (300, 290, "accepted: normal"), (500, 520, "search-back: size rule"),
-          (500, 520, "threshold")]
+    tr = [(100, 95, "threshold", 0.2, None), (300, 290, "memory: first", 1.0, None),
+          (300, 290, "accepted: normal", 1.0, 1.0), (500, 520, "search-back: size rule", 0.3, 1.0),
+          (500, 520, "threshold", 0.3, 1.0)]
     check("the candidate whose R is nearest the label is read", M.attribute(515, tr) == "size rule"
           and M.attribute(100, tr) == "threshold")
     check("no candidate within 150 ms: not candidate", M.attribute(900, tr) == "not candidate")
@@ -98,29 +106,79 @@ def main() -> int:
           M.main_reason(["threshold", "size rule", "size rule"]) == "size rule"
           and M.main_reason(["threshold", "size rule"]) == "size rule" and M.main_reason([]) == "none")
     check("signal groups by the patch-on size", [M.group_of(v) for v in (0.3, 0.7, 1.4, None)] == list(M.GROUPS))
+    at, good = M.memory_at(tr)
+    check("the memory at a size-rule event: the beats in it then", at == {3: [(290, 1.0)]} and good, f"{at}")
+    check("... and a trace whose recorded median disagrees is caught",
+          not M.memory_at([(1, 1, "memory: first", 1.0, None), (2, 2, "threshold", 0.1, 2.0)])[1])
+    ann = np.array([100, 300, 500])
+    check("a label within 150 ms gives its symbol, none farther", M.label_of(330, ann, ["N", "V", "N"]) == "V"
+          and M.label_of(700, ann, ["N", "V", "N"]) is None)
+
+    print("\nThe memory's causes, on built numbers\n")
+    pos = np.arange(20) * 250
+    sym = np.array(["N"] * 20, dtype=object)
+    small = np.full(20, 0.3)
+    cause, ratio, _ = M.memory_cause([(5100, 4.0)], 4.0, 10, pos, small, sym, 0.5)
+    check("a memory of one peak with no label, 13x the beats: not labelled", cause == "not labelled"
+          and abs(ratio - 4.0 / 0.3) < 1e-9, f"{cause} {ratio}")
+    sym_v = sym.copy()
+    sym_v[2] = "V"
+    sizes = small.copy()
+    sizes[2] = 1.2
+    cause, _, labs = M.memory_cause([(500, 1.2)], 1.2, 10, pos, sizes, sym_v, 0.5)
+    check("a memory of one big V: other labels", cause == "other labels" and labs == ["V"], f"{cause} {labs}")
+    sizes = small.copy()
+    sizes[[1, 3]] = 1.0
+    cause, _, _ = M.memory_cause([(250, 1.0), (750, 1.0)], 1.0, 10, pos, sizes, sym, 0.5)
+    check("a memory of N beats over twice the window's usual size: big usual beats", cause == "big usual beats", cause)
+    sizes = np.where(np.arange(20) < 10, 1.0, 0.3)
+    cause, _, _ = M.memory_cause([(250, 1.0), (500, 1.0)], 1.0, 16, pos, sizes, sym, 0.5)
+    check("1 mV beats then 0.3 mV, a memory of the first ones: beats got smaller", cause == "beats got smaller", cause)
+    sizes = np.where(np.arange(20) % 2 == 0, 1.0, 0.3)
+    cause, _, _ = M.memory_cause([(0, 1.0), (500, 1.0)], 1.0, 11, pos, sizes, sym, 0.5)
+    check("every other beat at 0.3 of 1 mV: small among bigger", cause == "small among bigger", cause)
+    cause, _, _ = M.memory_cause([(5100, 4.0), (500, 0.3)], 2.15, 10, pos, small, sym, 0.5)
+    check("half the memory with no label: not labelled (ties go to it)", cause == "not labelled", cause)
 
     print("\nWindows built so one line stops the beats\n")
     t = np.arange(0.5, 40, 60 / 70)
     ann = np.round(t * FS).astype(np.int64)
+    ns = ["N"] * len(ann)
     rng = np.random.default_rng(0)
     x = ecg(40, t, np.full(len(t), 0.3), rng)
     a, b = int(0.2 * FS), int(0.8 * FS)
     x[a:b] += 2.0 * np.sin(2 * np.pi * 3 * np.arange(b - a) / FS)
-    r = M.window_job(x, ann, "absence")
+    r = M.window_job(x, ann, "absence", ns)
     check("a 2 mV artifact first, then 0.3 mV beats: the size rule, a re-learning undone, a false asystole",
           r["main"] == "size rule" and r["undone"] and r["finding"] and r["found"] == 0, f"{r['reasons']}")
     check("... and with the size rule off the asystole leaves the window (the what-if)",
           not r["finding_size_rule_off"] and r["same"])
+    check("... the memory: the artifact went in first and holds it (not labelled)",
+          r["memory_main"] == "not labelled" and r["first_in_memory"] == "not labelled" and r["replay_ok"],
+          f"{r['memory']}, first {r['first_in_memory']}")
     x = ecg(40, t, np.where(np.arange(len(t)) % 2 == 0, 1.0, 0.3), np.random.default_rng(1))
-    r = M.window_job(x, ann, "brady")
+    r = M.window_job(x, ann, "brady", ns)
     check("every other beat at 30% of the size: the size rule stops some, the levels stay high and the threshold "
           "stops the rest; a false sustained bradycardia", r["reasons"].get("size rule", 0) > 0 and r["finding"],
           f"{r['reasons']}")
     check("... gone with the size rule off", not r["finding_size_rule_off"])
+    check("... the memory: small among bigger, the first beat in it an N",
+          r["memory_main"] == "small among bigger" and r["first_in_memory"] == "N", f"{r['memory']}")
+    x = ecg(40, t, np.where(t < 20, 1.0, 0.3), np.random.default_rng(4))
+    r = M.window_job(x, ann, "absence", ns)
+    check("1 mV beats, then 0.3 mV from 20 s: the beats got smaller, a false asystole",
+          r["memory_main"] == "beats got smaller" and r["finding"], f"{r['memory']}, {r['reasons']}")
+    sv = ["V"] + ["N"] * (len(ann) - 1)
+    x = ecg(40, t, np.where(np.arange(len(t)) == 0, 2.5, 0.35), np.random.default_rng(5))
+    r = M.window_job(x, ann, "absence", sv)
+    check("a 2.5 mV V first, then 0.35 mV N beats: other labels (V), a false asystole",
+          r["memory_main"] == "other labels" and r["first_in_memory"] == "V" and r["other_labels"].get("V")
+          and r["finding"], f"{r['memory']}, {r['other_labels']}")
     x = ecg(40, t, np.full(len(t), 0.10), np.random.default_rng(2), noise=0.005)
     r = M.window_job(x, ann, "absence")
-    check("0.10 mV beats: the EC13 floor; a false asystole that stays with the size rule off",
-          r["main"] == "EC13 floor" and r["finding"] and r["finding_size_rule_off"], f"{r['reasons']}")
+    check("0.10 mV beats: the EC13 floor; a false asystole that stays with the size rule off; no memory cause",
+          r["main"] == "EC13 floor" and r["finding"] and r["finding_size_rule_off"] and not r["memory"],
+          f"{r['reasons']}")
     t2 = np.arange(0.5, 40, 60 / 140)
     ann2 = np.round(t2 * FS).astype(np.int64)
     x = ecg(40, t2, np.where(np.arange(len(t2)) % 2 == 0, 1.0, 0.2), np.random.default_rng(3))
@@ -139,8 +197,8 @@ def main() -> int:
         rng = np.random.default_rng(9)
         tt = np.arange(0.5, 300, 60 / 70)
         sig = ecg(300, tt, np.full(len(tt), 0.3), rng)
-        a0 = int(100.2 * FS)
-        sig[a0:a0 + int(0.6 * FS)] += 2.0 * np.sin(2 * np.pi * 3 * np.arange(int(0.6 * FS)) / FS)
+        a0 = int(100.25 * FS)                           # between two labels, 290 ms or more from each
+        sig[a0:a0 + int(0.25 * FS)] += 2.0 * np.sin(2 * np.pi * 3 * np.arange(int(0.25 * FS)) / FS)
         beats = np.round(tt * FS).astype(np.int64)
         wfdb.wrsamp("e0103", fs=FS, units=["mV"], sig_name=["V5"], p_signal=sig[:, None], fmt=["16"],
                     write_dir=str(raw / "edb"))
@@ -165,10 +223,17 @@ def main() -> int:
               and all(snapshot(d) == v for d, v in before.items()), f"rc {rc}, notes {res.get('notes')}")
         check("the artifact window: the size rule, undone, the labels as alerts_left.json has them",
               rs and rs[0]["main"] == "size rule" and rs[0]["undone"] and rs[0]["labels_as_left"], f"{rs[:1]}")
+        check("... its symbols read from the record (N), and the memory holds the artifact (not labelled)",
+              rs and rs[0]["symbols_ok"] and rs[0]["memory_main"] == "not labelled", f"{rs[0]['memory'] if rs else ''}")
         check("a window whose stored labels differ is flagged, not hidden", rs and not rs[1]["labels_as_left"])
         check("the summary names each line, the what-if and the checks",
               any("size rule" in ln for ln in res.get("lines", [])) and any("What if" in ln for ln in res["lines"])
               and any(ln.startswith("Checks:") for ln in res["lines"]), "\n" + "\n".join(res.get("lines", [])))
+        ml = res.get("memory_lines", [])
+        check("the memory part names each cause, the first beats and its checks",
+              all(any(k in ln for ln in ml) for k in ("not labelled beats", "other beat labels", "usual beats",
+                                                       "got smaller", "small beat among", "first beat",
+                                                       "Checks:")), "\n" + "\n".join(ml))
 
     print("\n" + ("ALL CHECKS PASSED" if ok else "SOME CHECKS FAILED"))
     return 0 if ok else 1
