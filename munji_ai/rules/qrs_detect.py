@@ -103,6 +103,24 @@ AMP_RECOVER_FRACTION = 0.5     # ours: recovered beats >= half the usual QRS
 AMP_MEMORY_RANGE = (0.5, 1.5)  # ours: only beats this close to the usual size are remembered
 RR_MEMORY_RANGE = (0.6, 1.6)   # ours: ... and arriving at this fraction of the mean RR
 
+# What detect_qrs(trace=...) records for a candidate, and the line behind each:
+#   accepted: normal / search-back / relearn      taken as a beat
+#   floor, search-back: floor, relearn: floor     under the EC13 floor (big_enough)
+#   size rule, search-back: size rule,            under half the remembered size (like_this_patient;
+#     relearn: size rule                            "size rule" alone: sized_ok, with ref_amp_mv only)
+#   threshold, search-back: threshold,            under threshold 1, or under the recovery's threshold
+#     relearn: threshold
+#   search-back took another beat                 a search-back took an earlier candidate instead
+#   refractory, relearn: refractory               within REFRACTORY_MS of the beat before
+#   T wave                                        the T-wave check (off)
+#   relearn: undone                               a re-learning found nothing and the old levels came back
+TRACE_EVENTS = ("accepted: normal", "accepted: search-back", "accepted: relearn",
+                "floor", "search-back: floor", "relearn: floor",
+                "size rule", "search-back: size rule", "relearn: size rule",
+                "threshold", "search-back: threshold", "relearn: threshold",
+                "search-back took another beat", "refractory", "relearn: refractory", "T wave",
+                "relearn: undone")
+
 
 def _preprocess(x: np.ndarray, fs: int):
     nyq = fs / 2.0
@@ -116,7 +134,8 @@ def _preprocess(x: np.ndarray, fs: int):
 
 
 def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
-               count_rejected: bool = False, ref_amp_mv: float | None = None):
+               count_rejected: bool = False, ref_amp_mv: float | None = None,
+               trace: list | None = None):
     """R-peak sample indices.
 
     min_amp_mv: a peak is accepted as a QRS only if the signal around it is
@@ -129,6 +148,11 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
     patch-on template (rate_engine.patient_qrs_mv). The size memory starts
     from it, and a beat under QRS_MUST_COUNT_MV (0.5 mV, EC13) is accepted
     only if it is at least half the remembered size. None: as before.
+
+    trace: a list, for experiments/missed_beats_why.py. Every decision on
+    every candidate is appended to it as (candidate, its R, what happened),
+    in the order taken; what is one of TRACE_EVENTS. The beats returned are
+    the same with or without it (tests/test_qrs_trace.py).
     """
     x = np.asarray(x, dtype=np.float64)
     empty = np.array([], dtype=np.int64)
@@ -160,6 +184,11 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
 
     def big_enough(c):
         return min_amp_mv is None or amp(c) > min_amp_mv
+
+    def note(c, what):
+        """Record one decision when tracing; it changes nothing."""
+        if trace is not None:
+            trace.append((int(c), r_at(c), what))
 
     # The patient's own QRS size: median of the last 8 beats accepted the
     # normal way that look like the patient's beat (remember below), so a
@@ -237,19 +266,26 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
         for r in cand[(cand >= max(start, c - learn_n)) & (cand < c)]:
             r = int(r)
             if qrs and r - qrs[-1] < refractory:
+                note(r, "relearn: refractory")
                 continue
             if integ[r] > thr1 and big_enough(r) and like_this_patient(r):
                 accept(r, fast=False)
                 found += 1
+                note(r, "accepted: relearn")
+            elif trace is not None:
+                note(r, "relearn: threshold" if integ[r] <= thr1 else
+                     "relearn: floor" if not big_enough(r) else "relearn: size rule")
         if not found:
             # Nothing of the patient's usual size: this was not lost beats
             # under a raised threshold, it is a real absence (or P waves only).
             # Keep the old levels, so the threshold never drops to P-wave size.
+            note(c, "relearn: undone")
             spk, npk, thr1, thr2 = saved
 
     for idx, c in enumerate(cand):
         c = int(c)
         if qrs and c - qrs[-1] < refractory:
+            note(c, "refractory")
             continue
         since = c - (qrs[-1] if qrs else 0)
         if since > stall_n + learn_n and integ[c] <= thr1:
@@ -257,6 +293,7 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
             thr1 = npk + 0.25 * (spk - npk)
             thr2 = 0.4 * thr1
             if qrs and c - qrs[-1] < refractory:
+                note(c, "refractory")
                 continue
         v = float(integ[c])
         rr = (c - qrs[-1]) if qrs else None
@@ -273,9 +310,12 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
             if not is_t and big_enough(c) and sized_ok(c):
                 accept(c, fast=False)
                 remember(c)
+                note(c, "accepted: normal")
             else:
                 rejected += int(not is_t and not big_enough(c))
                 npk = 0.125 * v + 0.875 * npk
+                if trace is not None:
+                    note(c, "T wave" if is_t else "floor" if not big_enough(c) else "size rule")
         else:
             found = False
             long_gap = rr is not None and (rr > SEARCHBACK_SEC * fs
@@ -289,10 +329,22 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
                     ref = np.concatenate([integ[np.asarray(qrs[-3:])], integ[nxt]])
                     thr3 = 0.5 * thr2 + 0.5 * float(ref.mean())
                     stalled = rr > STALL_SEC * fs
-                    if (integ[best] > thr3 or (stalled and integ[best] > 0.2 * thr2)) \
-                            and big_enough(best) and like_this_patient(best):
+                    over = integ[best] > thr3 or (stalled and integ[best] > 0.2 * thr2)
+                    if over and big_enough(best) and like_this_patient(best):
                         accept(best, fast=True)
                         found = True
+                        note(best, "accepted: search-back")
+                        if best != c:
+                            note(c, "search-back took another beat")
+                    elif trace is not None:
+                        note(best, "search-back: threshold" if not over else
+                             "search-back: floor" if not big_enough(best) else "search-back: size rule")
+                        if best != c:
+                            note(c, "threshold")
+                else:
+                    note(c, "threshold")
+            else:
+                note(c, "threshold")
             if not found:
                 npk = 0.125 * v + 0.875 * npk
         thr1 = npk + 0.25 * (spk - npk)
