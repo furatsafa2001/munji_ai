@@ -1,42 +1,49 @@
-# Model 1 — signal quality gate
+# Model 1: signal quality gate
 
-The first model in the pipeline and the one everything else depends on. It decides whether a 5-second window is clean enough to analyse. Windows it rejects never reach models 2–4.
+**Status (6 December 2026):** built, trained and exported. The full description, data, training, results and known limits are in the model card: `docs/model_card_quality_gate_en.md` (Arabic: `docs/model_card_quality_gate_ar.md`). This file keeps the first brief, corrected where the built model differs from it.
+
+The first model in the pipeline. It decides whether a 5-second window is clean enough to analyse. Every stage that reads it waits for its line (below), except ShockableNet: ventricular fibrillation looks like noise, so VF/VT detection runs whatever the gate says, and only lead-off silences it.
 
 ## Task
 
 | | |
 |---|---|
-| Input | `(n, 1250)` — 5 s at 250 Hz, robust-normalised |
-| Output | 3 classes: `good` / `qrs_only` / `unusable` |
+| Input | `(n, 1250)`: 5 s at 250 Hz, robust-normalised |
+| Output | 2 classes: `usable` / `unusable` (the app reads P(usable)) |
 | Data | `data/cache/quality_{train,val,test}.npz` |
-| Build with | `python -m munji_ai.data.download nsrdb nstdb` then `python -m munji_ai.data.build_cache quality` |
+| Build with | `python -m munji_ai.data.download nsrdb svdb ltafdb cudb vfdb nstdb` then `python -m munji_ai.data.build_cache quality` |
 
-Class meanings:
+**Two classes, not three.** The first brief had `good` / `qrs_only` / `unusable`, split at 12 dB and 3 dB. The 12 dB line cut through a continuum: merging `good` and `qrs_only` raised accuracy from 0.66 to 0.92 on the same data. What the third class carried comes back as the continuous P(usable), read at two lines:
 
-- **good** — all waveform features clear. Safe for morphology analysis.
-- **qrs_only** — R peaks findable, P and T unreliable. Safe for rate and rhythm timing, not for beat classification.
-- **unusable** — reject.
+| Line | `config.GATE_MIN_P` | Read by |
+|---|---|---|
+| morphology | 0.90 | the beat model (20 s windows, mean of four 5 s windows) |
+| rhythm | 0.60 | the rate rules (40 s windows, mean of eight) |
 
 ## Where the labels come from
 
-Not human annotation. Clean NSRDB signal is mixed with real recorded artifact from NSTDB (baseline wander, electrode motion, muscle noise) at a **chosen** SNR, so the label follows from the SNR by construction:
+Not human annotation. Windows of public recordings (NSRDB, SVDB, LTAFDB, CUDB, VFDB, so arrhythmias are not learnt as noise) are mixed with real recorded artifact from NSTDB (baseline wander, electrode motion, muscle noise) at a **chosen** SNR, so the label follows from the SNR by construction. 30% of windows stay clean; the rest get noise at an SNR drawn from −6 to 20 dB:
 
 ```
-SNR ≥ 12 dB   → good
-SNR ≥  3 dB   → qrs_only
-otherwise     → unusable
+SNR >= 3 dB   -> usable
+otherwise     -> unusable
 ```
 
-Verified accurate to within 0.01 dB. This is exact ground truth, which is unusual and worth exploiting — but it also means the model is learning *synthetic* degradation. Real hydrogel dry-out over multi-day wear produces gradual impedance rise, which this does not simulate. Note it as a known limitation; don't try to solve it now.
+This is exact ground truth, but it means the model learns *synthetic* degradation. Real hydrogel dry-out over multi-day wear produces gradual impedance rise, which this does not simulate. It is a known limit (model card, section 8).
 
 ## Target
 
 ```
-specificity ≥ 0.95      of genuinely usable windows, how many were passed
-sensitivity ≥ 0.90      of genuinely unusable windows, how many were caught
+specificity >= 0.95      of genuinely usable windows, how many were passed
+sensitivity >= 0.90      of genuinely unusable windows, how many were caught
 ```
 
-Measured on the `reject` view — positive class is `unusable`.
+Measured on the `reject` view: positive class is `unusable`. On the validation split the rhythm line meets both (96.6% passed, 95.5% caught); the morphology line is strict on purpose (87.3% passed, 99.4% caught). Model card, section 7.
+
+---
+
+## From the first brief (November 2026, kept as written)
+
 
 **Specificity is the priority.** A gate that throws away good signal blinds every downstream model and can cause a missed cardiac event. A gate that passes a slightly noisy window costs a small amount of downstream accuracy. These are not symmetric errors and the loss function should reflect that — weight false rejection of usable signal more heavily than false acceptance.
 
@@ -94,3 +101,6 @@ Follow existing conventions: constants in `config.py`, no hardcoded paths, docst
 Class balance skews toward `good` at the current SNR range (roughly 60/30/10 in synthetic testing). If the real distribution is worse than about 70/20/10, either widen `NOISE_SNR_DB_RANGE` in `config.py` and rebuild the cache, or use class weighting in the loss. Widening the range is cleaner — it fixes the data rather than compensating for it.
 
 Report the actual distribution before proposing an architecture.
+
+
+**Resolved:** the range was widened from 0 to 24 dB to −6 to 20 dB (`config.NOISE_SNR_DB_RANGE`), then the classes were merged to two (above).
