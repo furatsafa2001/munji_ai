@@ -1,0 +1,158 @@
+{
+  "model": "template_comparator",
+  "file": "template_comparator.tflite",
+  "exported": "2026-12-06",
+  "sha256": "2cf699a59820c257a3144e5ee1703456d821b86d0991615a43fe9e08fbbe4fc3",
+  "checkpoint": {
+    "file": "template_comparator.pt",
+    "sha256": "c30f9a58540111b43b8556674ef9a6440e2e33e6fce45f7c782214d085585de3"
+  },
+  "what": "P(ventricular) for one beat, judged against the patient's own beat (the wide template)",
+  "input": {
+    "shape": [
+      1,
+      2,
+      201
+    ],
+    "dtype": "float32",
+    "layout": "batch, channel, sample",
+    "sample_rate_hz": 250,
+    "channels": [
+      "the beat, aligned on the template",
+      "the patient's wide template"
+    ]
+  },
+  "raw_inputs": {
+    "signal": "the model-path signal the beat detector reads (resampled to 250 Hz, band-pass 0.5 to 40 Hz, notch 50 Hz), in mV",
+    "beat": "221 samples: 85 (0.34 s) before the detected peak to 135 (0.54 s) after it; the peak at index 85",
+    "template_wide": "201 samples: 75 (0.30 s) before R to 125 (0.50 s) after it, R at index 75; the median of the beats of the patch-on template's 10 s stretch that match it, each aligned on it (data/template_pairs.templates_from_signal); kept with the patch-on template and made again when the patch moves"
+  },
+  "preprocessing": [
+    {
+      "step": "align",
+      "how": "t = template_wide[50:101] (R +-25 samples). For k = 0 to 20: s_k = beat[50 + k : 101 + k]. z(a) = (a - mean(a)) / (sqrt(sum((a - mean(a))^2)) + 1e-9). k* = the k with the largest sum(z(s_k) * z(t)), the first if tied. aligned = beat[k* : k* + 201]; the shift is k* - 10 samples"
+    },
+    {
+      "step": "centre",
+      "how": "a = aligned - median(aligned); c = template_wide - median(template_wide). With 201 values the median is the 101st smallest"
+    },
+    {
+      "step": "scale and clip",
+      "how": "s = max(max(c[50:101]) - min(c[50:101]), 1e-3), the template's QRS peak to peak. Channel 0 = clip(a / s, -8, 8); channel 1 = clip(c / s, -8, 8)"
+    }
+  ],
+  "preprocessing_note": "Slices as in Python: start included, end excluded. Computed in float64 (models/template_comparator.pair_inputs), given to the model as float32. Each beat on its own; the golden file holds raw beats and templates with the input they give.",
+  "output": {
+    "name": "p_ventricular",
+    "shape": [
+      1
+    ],
+    "range": [
+      0,
+      1
+    ]
+  },
+  "decision": {
+    "threshold": 0.8230915069580078,
+    "comparison": ">",
+    "unlike": "P(ventricular) > threshold, strictly above",
+    "threshold_source": "the checkpoint, set on the tune patients before val was seen"
+  },
+  "size_check": {
+    "limits": [
+      0.19920911683286296,
+      5.4296673588107085
+    ],
+    "ratio": "(max - min of beat[10:211]) / max(max - min of template_wide, 1e-9): the raw beat, not aligned, over the whole template",
+    "plausible": "limits[0] <= ratio <= limits[1]",
+    "source": "the checkpoint (info.size_limits): the 0.1% and 99.9% points of the size of the training patients' labelled beats"
+  },
+  "decision_layer": "on_template_beats(t, [(beat time in s, unlike, plausible), ...]) for the detector's beats in each beat window; the 30 s rule is in the decision layer (docs/alerts.md)",
+  "training": {
+    "epoch": 13,
+    "width": 32,
+    "fs": 250,
+    "tune_auroc": 0.9843341688367183,
+    "tune_called_at_threshold": {
+      "N": 0.007951653944020356,
+      "N_fast": 0.007313675412119805,
+      "S": 0.04981684981684982,
+      "V": 0.8815816431059209
+    },
+    "fit_patients": 1049,
+    "tune_patients": 262,
+    "fit_beats": 166686,
+    "tune_beats": 40416,
+    "seed": 0,
+    "limits": {
+      "N": 0.01,
+      "N_fast": 0.02,
+      "S": 0.05
+    },
+    "target": {
+      "N": 0.01,
+      "N_fast": 0.02,
+      "S": 0.05
+    },
+    "floor": 0.5,
+    "vtac_patients": 0
+  },
+  "verification": {
+    "split": "val",
+    "data": "Icentia11k val patients' template pairs (template_pairs_val.npz)",
+    "patients": 255,
+    "beats": 39346,
+    "max_abs_diff": 1.1920928955078125e-06,
+    "mean_abs_diff": 3.107145034387025e-08,
+    "threshold_flips": 0,
+    "called_ventricular": {
+      "pytorch": {
+        "N": {
+          "share": 0.006378385450739239,
+          "n": 30572
+        },
+        "N_fast": {
+          "share": 0.006578160507116374,
+          "n": 8361
+        },
+        "S": {
+          "share": 0.09027777777777778,
+          "n": 3744
+        },
+        "V": {
+          "share": 0.9196819085487078,
+          "n": 5030
+        }
+      },
+      "tflite": {
+        "N": {
+          "share": 0.006378385450739239,
+          "n": 30572
+        },
+        "N_fast": {
+          "share": 0.006578160507116374,
+          "n": 8361
+        },
+        "S": {
+          "share": 0.09027777777777778,
+          "n": 3744
+        },
+        "V": {
+          "share": 0.9196819085487078,
+          "n": 5030
+        }
+      }
+    },
+    "golden_input_matches_batch": true,
+    "passed": true
+  },
+  "converter": {
+    "python": "3.13.18",
+    "torch": "2.14.1",
+    "litert-torch": "0.10.0",
+    "ai-edge-litert": "2.3.0",
+    "jax": "0.12.0.1",
+    "jaxlib": "0.12.0.1",
+    "numpy": "2.5.5"
+  }
+}

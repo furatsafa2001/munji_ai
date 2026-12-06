@@ -1,0 +1,119 @@
+{
+  "model": "wide_baseline",
+  "file": "wide_baseline.tflite",
+  "exported": "2026-12-06",
+  "sha256": "1375d55616ef4efe47cbbef2a052f4384ac0857e630bc25c1e7de698e59ac0b9",
+  "checkpoint": {
+    "file": "wide_baseline.pt",
+    "sha256": "b1f8dfe2548c4b89298278a9a8e43e9b5a190116b3526754e5c8830f6f808034"
+  },
+  "what": "P(wide) for the patient's own beat: global QRS 120 ms or more (complete BBB, paced)",
+  "input": {
+    "shape": [
+      1,
+      1,
+      201
+    ],
+    "dtype": "float32",
+    "layout": "batch, channel, sample",
+    "sample_rate_hz": 250,
+    "channels": [
+      "the patient's wide template"
+    ]
+  },
+  "raw_inputs": {
+    "template_wide": "201 samples: 75 (0.30 s) before R to 125 (0.50 s) after it, R at index 75; the median of the beats of the patch-on template's 10 s stretch that match it, each aligned on it (data/template_pairs.templates_from_signal); kept with the patch-on template and made again when the patch moves",
+    "note": "the same wide template the comparator takes"
+  },
+  "preprocessing": [
+    {
+      "step": "centre",
+      "how": "c = template_wide - median(template_wide); with 201 values the median is the 101st smallest"
+    },
+    {
+      "step": "scale and clip",
+      "how": "x = clip(c / max(max(c) - min(c), 1e-9), -4, 4). Every value is then within -1 to 1, so the clip never acts; it is kept as in training"
+    }
+  ],
+  "preprocessing_note": "Computed in float64 (models/wide_baseline.prep), given to the model as float32.",
+  "output": {
+    "name": "p_wide",
+    "shape": [
+      1
+    ],
+    "range": [
+      0,
+      1
+    ]
+  },
+  "decision": {
+    "threshold": 0.5655781030654907,
+    "comparison": ">",
+    "wide": "P(wide) > threshold, strictly above",
+    "threshold_source": "the checkpoint, set on tune (PTB-XL folds 1 to 8) before fold 9 was seen"
+  },
+  "decision_layer": "set_baseline(wide=P(wide) > threshold, p_wide=P(wide)) once per patch-on template (a moved patch is a new patch-on)",
+  "training": {
+    "epoch": 27,
+    "width": 24,
+    "tune_auroc": 0.9911837225203572,
+    "tune_loss": 0.11503053479826286,
+    "tune_narrow_called_narrow": 0.9657439446366782,
+    "fit_templates": 12902,
+    "tune_templates": 3224
+  },
+  "verification": {
+    "split": "val",
+    "data": [
+      "PTB-XL fold 9",
+      "Chapman val"
+    ],
+    "templates": {
+      "ptbxl_fold9": 2168,
+      "chapman_val": 6493
+    },
+    "max_abs_diff": 8.940696716308594e-07,
+    "mean_abs_diff": 3.344640691698306e-08,
+    "threshold_flips": 0,
+    "called": {
+      "pytorch": {
+        "ptbxl_wide_called_wide": {
+          "share": 0.9463414634146341,
+          "n": 205
+        },
+        "ptbxl_narrow_called_narrow": {
+          "share": 0.9639541234298198,
+          "n": 1831
+        },
+        "chapman_normal_called_narrow": {
+          "share": 0.9842465753424657,
+          "n": 2920
+        }
+      },
+      "tflite": {
+        "ptbxl_wide_called_wide": {
+          "share": 0.9463414634146341,
+          "n": 205
+        },
+        "ptbxl_narrow_called_narrow": {
+          "share": 0.9639541234298198,
+          "n": 1831
+        },
+        "chapman_normal_called_narrow": {
+          "share": 0.9842465753424657,
+          "n": 2920
+        }
+      }
+    },
+    "passed": true
+  },
+  "converter": {
+    "python": "3.13.18",
+    "torch": "2.14.1",
+    "litert-torch": "0.10.0",
+    "ai-edge-litert": "2.3.0",
+    "jax": "0.12.0.1",
+    "jaxlib": "0.12.0.1",
+    "numpy": "2.5.5"
+  }
+}
