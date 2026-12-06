@@ -1,0 +1,124 @@
+{
+  "model": "beat_segmenter",
+  "file": "beat_segmenter.tflite",
+  "exported": "2026-12-06",
+  "sha256": "8fdc8915b990702da2e7a0a93731f21df95f3dd5c698f9d960c5d21112036aa9",
+  "checkpoint": {
+    "file": "beat_segmenter.pt",
+    "epoch": 10,
+    "sha256": "d9fb89e613b63f4f1e75b24fef878353703b67237b53e89810a6b14998f05a06"
+  },
+  "conversion": {
+    "converted_here": false,
+    "converted_with": "litert-torch 0.10.0, torch 2.14.1, jax 0.11.2"
+  },
+  "input": {
+    "shape": [
+      1,
+      5000
+    ],
+    "dtype": "float32",
+    "sample_rate_hz": 250,
+    "window_s": 20.0,
+    "stride_s": 10.0,
+    "leads": 1
+  },
+  "preprocessing": {
+    "resample_hz": 250,
+    "bandpass_hz": [
+      0.5,
+      40.0
+    ],
+    "bandpass": "Butterworth, order 4, zero-phase",
+    "notch_hz": 50.0,
+    "notch_q": 30.0,
+    "notch": "IIR notch, zero-phase",
+    "normalise": "(x - median(x)) / ((q75 - q25) / 1.349 + 1e-8), per window",
+    "note": "Training filtered whole recordings with zero-phase filters. The app must reproduce this on a rolling buffer; check it with raw-signal golden vectors before release."
+  },
+  "output": {
+    "order": [
+      "background",
+      "N",
+      "PAC",
+      "PVC"
+    ],
+    "shape": [
+      5000,
+      4
+    ],
+    "range": [
+      0,
+      1
+    ],
+    "meaning": "P(class) for every sample of the window"
+  },
+  "postprocessing": {
+    "steps": [
+      "argmax over the classes, per sample",
+      "a run of one class shorter than 15 samples (60 ms) becomes background",
+      "each remaining run of one non-background class is one beat, at sample (first + end) // 2, end exclusive, with that class"
+    ],
+    "min_region_ms": 60.0,
+    "min_region_samples": 15,
+    "python": "models.beat_segmenter.clean_mask, then train.train_beat.mask_to_events"
+  },
+  "decision": {
+    "gate": "run only on a 20 s window whose four 5 s gate windows have a mean P(usable) of 0.9 or more (GATE_MIN_P['morphology'])",
+    "overlap": "windows overlap by half; a beat within 0.15 s of the one kept before it is the same beat (config.BEAT_DEDUP_SEC)",
+    "consumers": "decision_layer.on_beats, rules.beat_check.BeatTrack"
+  },
+  "training": {
+    "epoch": 10,
+    "val_beat_f1": 0.8968077816764195,
+    "cache_hash": "904cb047a682"
+  },
+  "verification": {
+    "split": "val",
+    "windows": 19007,
+    "beats": 481393,
+    "max_abs_diff": 9.655952453613281e-06,
+    "mean_abs_diff": 8.254246722048172e-09,
+    "sample_class_flips": 3,
+    "windows_beats_differ": 0,
+    "pytorch": {
+      "macro_f1": 0.8968077816764195,
+      "N": {
+        "sensitivity": 0.9881390223549354,
+        "precision": 0.979656582560428
+      },
+      "PAC": {
+        "sensitivity": 0.8059248317741671,
+        "precision": 0.8313018452683257
+      },
+      "PVC": {
+        "sensitivity": 0.8334842491540772,
+        "precision": 0.9504374762241182
+      },
+      "QRS (any beat)": {
+        "sensitivity": 0.9959890810295765,
+        "precision": 0.9953141151290816
+      }
+    },
+    "tflite": {
+      "macro_f1": 0.8968077816764195,
+      "N": {
+        "sensitivity": 0.9881390223549354,
+        "precision": 0.979656582560428
+      },
+      "PAC": {
+        "sensitivity": 0.8059248317741671,
+        "precision": 0.8313018452683257
+      },
+      "PVC": {
+        "sensitivity": 0.8334842491540772,
+        "precision": 0.9504374762241182
+      },
+      "QRS (any beat)": {
+        "sensitivity": 0.9959890810295765,
+        "precision": 0.9953141151290816
+      }
+    },
+    "passed": true
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "model": "quality_gate",
+  "file": "quality_gate.tflite",
+  "exported": "2026-12-06",
+  "sha256": "fd8a1d2da3c43e26662fcf4763754b9e8ac9e5c326236ce90dedc730a517e982",
+  "checkpoint": {
+    "file": "quality_gate.pt",
+    "epoch": 21,
+    "sha256": "78949b80a93364b838770a9fe7d2ced92f3ecd340c29627c56802b8550096b33"
+  },
+  "conversion": {
+    "converted_here": false,
+    "converted_with": "litert-torch 0.10.0, torch 2.14.1, jax 0.11.2"
+  },
+  "input": {
+    "shape": [
+      1,
+      1250
+    ],
+    "dtype": "float32",
+    "sample_rate_hz": 250,
+    "window_s": 5.0,
+    "stride_s": 5.0,
+    "leads": 1
+  },
+  "preprocessing": {
+    "resample_hz": 250,
+    "bandpass_hz": [
+      0.5,
+      40.0
+    ],
+    "bandpass": "Butterworth, order 4, zero-phase",
+    "notch_hz": 50.0,
+    "notch_q": 30.0,
+    "notch": "IIR notch, zero-phase",
+    "normalise": "(x - median(x)) / ((q75 - q25) / 1.349 + 1e-8), per window",
+    "note": "Training filtered whole recordings with zero-phase filters. The app must reproduce this on a rolling buffer; check it with raw-signal golden vectors before release."
+  },
+  "output": {
+    "order": [
+      "p_usable"
+    ],
+    "shape": [
+      1
+    ],
+    "range": [
+      0,
+      1
+    ]
+  },
+  "decision": {
+    "positive_class": "usable",
+    "lines": {
+      "morphology": 0.9,
+      "rhythm": 0.6
+    },
+    "combiner": "mean",
+    "meaning": "P(usable) for each 5 s window. A longer window is usable when the mean P(usable) of the 5 s windows inside it reaches the line of the stage that reads it: morphology for the beat model's 20 s windows (four 5 s windows), rhythm for the rate rules' 40 s windows (eight). ShockableNet is not silenced by the gate."
+  },
+  "training": {
+    "epoch": 21,
+    "val_macro_f1": 0.9524892777773222
+  },
+  "verification": {
+    "split": "val",
+    "windows": 2040,
+    "max_abs_diff": 1.1324882507324219e-06,
+    "mean_abs_diff": 4.966632971559193e-08,
+    "line_flips": {
+      "morphology": 0,
+      "rhythm": 0
+    },
+    "rates": {
+      "morphology": {
+        "pytorch": {
+          "sensitivity": 0.8731487443657437,
+          "specificity": 0.9938398357289527
+        },
+        "tflite": {
+          "sensitivity": 0.8731487443657437,
+          "specificity": 0.9938398357289527
+        }
+      },
+      "rhythm": {
+        "pytorch": {
+          "sensitivity": 0.9658725048293625,
+          "specificity": 0.9548254620123203
+        },
+        "tflite": {
+          "sensitivity": 0.9658725048293625,
+          "specificity": 0.9548254620123203
+        }
+      }
+    },
+    "passed": true
+  }
+}
