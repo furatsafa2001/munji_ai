@@ -100,7 +100,7 @@ def make_quality_set(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Build a labelled quality-gate training set from clean windows.
 
-    A share of windows is left untouched so the 'good' class contains genuinely
+    A share of windows is left untouched so the usable class contains genuinely
     clean signal and not only high-SNR mixtures.
     """
     rng = np.random.default_rng(seed)

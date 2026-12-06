@@ -14,7 +14,8 @@ were wide, calling a dangerous rhythm "bad signal". A convolutional stack sees
 the waveform in time and can separate chaos from a broad regular pattern.
 
 Shape: (batch, 1, 1250) -> (batch, 2)
-Budget: well under 1M parameters; this runs on a phone alongside three others.
+Budget: well under 1M parameters; this runs on a phone beside the other models
+(164,306 parameters; docs/model_card_quality_gate_en.md).
 """
 
 from __future__ import annotations

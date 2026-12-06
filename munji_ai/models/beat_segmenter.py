@@ -77,9 +77,11 @@ class GRN(nn.Module):
 class ConvNeXtBlock1d(nn.Module):
     """Depthwise 7-wide conv, then an inverted bottleneck with GRN.
 
-    Kernel 7 at 250 Hz spans 28 ms, comfortably inside a QRS complex, so the
-    first layers see complex shape rather than whole beats. Width comes from
-    depth and downsampling instead, which is cheaper than wide kernels.
+    The blocks run after the stride-4 stem, so one step is 16 ms at 250 Hz and
+    kernel 7 spans about 112 ms in stage 1, roughly one QRS complex; each
+    downsample doubles that. The first layers see complex shape rather than
+    whole beats. Width comes from depth and downsampling instead, which is
+    cheaper than wide kernels.
     """
 
     def __init__(self, channels: int, expansion: int = 4, drop_path: float = 0.0):

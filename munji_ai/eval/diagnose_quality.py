@@ -18,6 +18,11 @@ assuming it. Three tests:
 
 If test 2 shows no relationship, the diagnosis is wrong and the fix would be
 wasted work.
+
+Written when the gate had three classes (good / qrs_only / unusable); this
+diagnosis is what led to the two classes now in config.QUALITY_CLASSES. It
+now reads the usable class, which also holds mixtures down to 3 dB, so test 1's
+spread is wider than it was for 'good' by construction.
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ from ..config import CACHE_DIR, QUALITY_CLASSES
 from ..data.windows import load_cache
 from ..features.sqi import features, FEATURE_NAMES
 
+USABLE = QUALITY_CLASSES[0]
 QSQI = FEATURE_NAMES.index("qSQI")
 KSQI = FEATURE_NAMES.index("kSQI")
 
@@ -64,31 +70,31 @@ def main(argv=None) -> int:
     q = np.nan_to_num(F[:, QSQI])
 
     # ---------------------------------------------------------------- test 1
-    # If every carrier were clean, qSQI within the 'good' class would be tight.
+    # If every carrier were clean, qSQI within the usable class would be tight.
     # A wide spread means the carriers themselves differ in quality.
     print("\n" + "=" * 64)
-    print("TEST 1  carrier quality, measured on windows labelled 'good'")
+    print(f"TEST 1  carrier quality, measured on windows labelled '{USABLE}'")
     print("=" * 64)
-    g = q[y == "good"]
+    g = q[y == USABLE]
     print(f"  n={len(g):,}   median {np.median(g):.3f}   "
           f"p10 {np.percentile(g, 10):.3f}   p90 {np.percentile(g, 90):.3f}")
     print(f"  spread p90-p10: {np.percentile(g, 90) - np.percentile(g, 10):.3f}")
     print("\n  by dataset:")
     for k in sorted(set(ds.tolist())):
-        m = (ds == k) & (y == "good")
+        m = (ds == k) & (y == USABLE)
         if m.sum() < 20:
             continue
         print(f"    {k:<12} n={int(m.sum()):>5}  median qSQI {np.median(q[m]):.3f}  "
               f"{bar(float(np.median(q[m])))}")
 
     # Spread, not an absolute threshold. What matters is whether windows
-    # sharing the label 'good' differ from each other — an absolute cut-off
+    # sharing the label usable differ from each other — an absolute cut-off
     # would need calibrating against data we do not have yet.
     spread = float(np.percentile(g, 90) - np.percentile(g, 10))
     below = float((g < np.median(g) - 0.15).mean())
-    print(f"\n  'good' windows well below the class median: {below:.1%}")
+    print(f"\n  '{USABLE}' windows well below the class median: {below:.1%}")
     if spread > 0.15:
-        print(f"  -> carriers are NOT uniform. Windows sharing the label 'good' "
+        print(f"  -> carriers are NOT uniform. Windows sharing the label '{USABLE}' "
               f"differ by {spread:.2f} in qSQI,")
         print("     which is the inconsistency the model has to learn through.")
     else:
@@ -165,7 +171,7 @@ def main(argv=None) -> int:
 Test 2 is the one that matters. If the dirtiest band errs several times more
 often than the cleanest, carrier contamination is real and filtering is the
 fix. If the error rate is flat across bands, the labels are not the problem
-and the three-class boundary itself needs rethinking.
+and the class boundary itself needs rethinking.
 
 Test 3 shows the trade. Accuracy that climbs as the threshold rises means
 filtering works; the 'kept' column is what it costs in data.

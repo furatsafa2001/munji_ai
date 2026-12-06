@@ -92,7 +92,7 @@ from scipy import signal as sig
 
 from ..config import (BEAT_CLASSES, CACHE_DIR, DEVICE_FS, DEVICE_MAINS_HZ,
                       GATE_COMBINER, GATE_MIN_P, MODEL_BAND, NOTCH_Q, PVC_BURDEN,
-                      PVC_BURDEN_MIN_BEATS, PVC_BURDEN_WINDOW_SEC,
+                      PVC_BURDEN_MIN_BEATS,
                       QUALITY_CLASSES, TARGET_FS, window_samples)
 from ..data import preprocess as pp
 
@@ -393,7 +393,7 @@ def main(argv=None) -> int:
         print(f"  median shift    {drift['median_ms']:+.1f} ms")
         print(f"  p10 to p90      {drift['p10_ms']:+.1f} to {drift['p90_ms']:+.1f} ms"
               f"   (spread {drift['spread_ms']:.1f} ms)")
-        print(f"""
+        print("""
   The device filters causally and cannot do what training did. A constant
   median shift is correctable by offsetting the mask; a wide spread is not,
   because then the delay depends on the beat and no single offset fixes it.

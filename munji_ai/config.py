@@ -404,8 +404,11 @@ BEAT_MAX_ECTOPIC_PER_PATIENT = 600
 # always kept and do not count toward the ceiling, which then bounds the other
 # ectopic windows only; 0 turns this off. A long-term record can
 # carry thousands of ectopic windows, and the ceiling used to drop runs at
-# random with the rest. Runs are where the beat model fails (PVC sensitivity
-# 0.93 isolated, about 0.84 in runs of 3 to 4, about 0.05 inside sustained VT),
+# random with the rest. Runs are where the beat model fails (an earlier model:
+# PVC sensitivity 0.93 isolated, about 0.84 in runs of 3 to 4, about 0.05 inside
+# sustained VT. v3: 0.92 isolated, docs/model_card_beat_en.md 7.5; 0.64 in runs
+# of 3 to 4, eval/run_lengths.py; 96% of the beats inside sustained VT called
+# normal, the card's 7.6),
 # three consecutive ventricular beats at 100 bpm or more is the definition of
 # VT, and runs are rare enough that keeping all of them costs little.
 BEAT_ALWAYS_KEEP_RUNS = 3
@@ -419,8 +422,10 @@ CACHE_DTYPE = "float16"
 # Widened from (0, 24) after measuring the resulting class balance. With a
 # uniform draw over that range and the bands below, only ~8% of windows landed
 # in 'unusable' — too few for the classifier to learn the reject decision at
-# all. This range gives roughly 50/25/25, which is still 'good'-heavy, and it
-# should be: most real windows genuinely are usable.
+# all. This range gave roughly 50/25/25 across the three classes of the time,
+# still 'good'-heavy, and it should be: most real windows genuinely are usable.
+# With the two classes now, 76% of windows are usable (30% left clean plus 70%
+# of the rest at 3 dB or more; docs/model_card_quality_gate_en.md, 2.1).
 #
 # Fixing the data beats compensating in the loss. Class weights can rebalance a
 # skewed set but cannot invent examples that were never generated.

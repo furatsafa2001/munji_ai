@@ -51,7 +51,10 @@ class SQIBaseline:
             n = (y == c).sum()
             if n:
                 w[y == c] = len(y) / (len(self.classes_) * n)
-        w[np.isin(y, ["good", "qrs_only"])] *= FALSE_REJECT_PENALTY
+        # The usable class. This named the old "good" and "qrs_only" classes,
+        # which no label has carried since the gate went to two classes, so the
+        # penalty had silently stopped applying.
+        w[y == QUALITY_CLASSES[0]] *= FALSE_REJECT_PENALTY
         return w
 
     def fit(self, X_raw: np.ndarray, y: np.ndarray, fs: int | None = None,

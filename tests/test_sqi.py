@@ -133,12 +133,12 @@ def main():
     n = 600
     src = np.array(["nsrdb"] * 300 + ["ltafdb"] * 200 + ["cudb"] * 100)
 
-    fair = np.array(["good"] * 540 + ["unusable"] * 60)
+    fair = np.array(["usable"] * 540 + ["unusable"] * 60)
     rng.shuffle(fair)
     b1 = M.rhythm_rejection_bias(fair, src)
     check("unbiased gate passes audit", not b1["biased"], f"ratio={b1['ratio']:.2f}")
 
-    biased = np.where(src == "nsrdb", "good", "unusable")
+    biased = np.where(src == "nsrdb", "usable", "unusable")
     b2 = M.rhythm_rejection_bias(biased, src)
     check("biased gate is caught", b2["biased"], f"ratio={b2['ratio']:.2f}")
     check("per-dataset breakdown present",
