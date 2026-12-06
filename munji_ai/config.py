@@ -37,7 +37,20 @@ DEVICE_FS = 250
 DIAGNOSTIC_BAND = (0.05, 40.0)
 MODEL_BAND = (0.5, 40.0)
 
-MAINS_HZ = 50.0        # Saudi grid frequency
+# The notch every cached window went through (preprocess.model_path and
+# diagnostic_path). 50 Hz is not the Saudi grid: Saudi Arabia runs at 60 Hz.
+# It stays 50 on purpose. It is part of every cache's fingerprint
+# (windows.config_hash), so changing it would rebuild every cache and repeat
+# every evaluation, for a filter that barely touches the model band: the
+# 0.5-40 Hz band-pass sits below both 50 and 60 Hz, and the patch's MAX30003
+# already low-passes at 40 Hz on chip. tests/test_device_notch.py measures it.
+MAINS_HZ = 50.0
+# The notch the device side runs: the app, and pipeline.causal_model_path.
+# The local grid, 60 Hz in Saudi Arabia, so it removes the interference that
+# is actually there. Inside the model band it differs from the training notch
+# by under 0.06 dB (tests/test_device_notch.py), so the models see the same
+# signal. Not in any cache's fingerprint.
+DEVICE_MAINS_HZ = 60.0
 NOTCH_Q = 30.0
 FILTER_ORDER = 4
 

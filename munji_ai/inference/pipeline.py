@@ -3,7 +3,7 @@
     from munji_ai.inference.pipeline import BeatPipeline
 
     pipe = BeatPipeline()                  # loads both checkpoints
-    result = pipe.process(signal, fs=256)  # device rate
+    result = pipe.process(signal, fs=250)  # the patch records at 250 Hz
 
     result.quality      per 5 s window: P(usable) and the pass decision
     result.beats        (sample, class) for every beat in a passed window
@@ -31,14 +31,23 @@ place, not four.
 
 THE ORDER IS THE ARCHITECTURE
 -----------------------------
-    resample 256 -> 250
-    filter 0.5 - 40 Hz, notch 50 Hz
+    resample to 250 Hz (the patch already records at 250; the public data
+                        these models learnt from comes at 128 to 360 Hz)
+    filter 0.5 - 40 Hz, notch (50 Hz zero-phase as in training; the device
+                        path, causal=True, at config.DEVICE_MAINS_HZ, 60 Hz)
     normalise (median and IQR)
     window into 5 s for the gate
     gate every window
     run the beat segmenter only on 20 s spans the gate passed
     read beats off the mask, drop regions under 60 ms
     accumulate PVC burden
+
+This reference reads back-to-back 20 s spans. The app runs the beat model on
+20 s windows every 10 s, so each beat is seen twice, and keeps one of any two
+beats closer than config.BEAT_DEDUP_SEC (decision_layer.on_beats,
+rules/beat_check.py). The models and the post-processing are the same; the
+app's input, outputs and post-processing are in exports/beat_segmenter.json
+and exports/quality_gate.json.
 
 The gate runs first and the segmenter never sees what it refused. Evaluating
 the segmenter on windows the gate would have dropped charges its mistakes to
@@ -56,12 +65,19 @@ Training used filtfilt, which runs the filter forwards and backwards and so
 has no phase delay. Measured R-peak drift against annotations was 0 samples.
 
 A device cannot do that. Filtering backwards needs the future, so on-device
-filtering is causal and shifts peaks. How far has never been measured, and it
-matters: the beat masks are drawn around annotated R-peaks, so a systematic
-shift moves every predicted beat relative to where it was trained to be.
+filtering is causal and shifts peaks. It matters: the beat masks are drawn
+around annotated R-peaks, so a systematic shift moves every predicted beat
+relative to where it was trained to be.
 
 `causal=True` uses a causal filter. `measure_filter_drift()` reports the shift
-in milliseconds on real signal, so the gap stops being an unknown.
+in milliseconds on real signal. Measured on 22 Nov 2026 (this file's CLI, 487
+matched peaks): median +8.0 ms, p10 to p90 +8.0 to +12.0 ms, a
+4 ms spread; an earlier sample gave 12 ms. Against the 50 ms mask half-width
+of N and PAC (70 ms for PVC), that is a near-constant delay well inside the
+region the model was trained on, so the device needs no offset correction.
+That run used the 50 Hz notch; the device path now notches at 60 Hz, which
+changes the model band by under 0.06 dB and the delay by under 1 ms
+(tests/test_device_notch.py).
 """
 
 from __future__ import annotations
@@ -74,8 +90,8 @@ import numpy as np
 import torch
 from scipy import signal as sig
 
-from ..config import (BEAT_CLASSES, CACHE_DIR, DEVICE_FS, GATE_COMBINER,
-                      GATE_MIN_P, MAINS_HZ, MODEL_BAND, PVC_BURDEN,
+from ..config import (BEAT_CLASSES, CACHE_DIR, DEVICE_FS, DEVICE_MAINS_HZ,
+                      GATE_COMBINER, GATE_MIN_P, MODEL_BAND, NOTCH_Q, PVC_BURDEN,
                       PVC_BURDEN_MIN_BEATS, PVC_BURDEN_WINDOW_SEC,
                       QUALITY_CLASSES, TARGET_FS, window_samples)
 from ..data import preprocess as pp
@@ -144,8 +160,8 @@ def causal_model_path(x: np.ndarray, fs_in: int) -> np.ndarray:
     sos = sig.butter(4, [lo / nyq, min(hi, nyq * 0.99) / nyq],
                      btype="band", output="sos")
     y = sig.sosfilt(sos, x)
-    if MAINS_HZ < nyq:
-        b, a = sig.iirnotch(MAINS_HZ, 30.0, TARGET_FS)
+    if DEVICE_MAINS_HZ < nyq:
+        b, a = sig.iirnotch(DEVICE_MAINS_HZ, NOTCH_Q, TARGET_FS)
         y = sig.lfilter(b, a, y)
     return y
 

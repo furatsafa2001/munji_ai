@@ -526,10 +526,14 @@ def main(argv=None) -> int:
             "resample_hz": C.TARGET_FS,
             "bandpass_hz": list(C.MODEL_BAND), "bandpass": "Butterworth, order 4, zero-phase",
             "notch_hz": C.MAINS_HZ, "notch_q": C.NOTCH_Q, "notch": "IIR notch, zero-phase",
+            "device_notch_hz": C.DEVICE_MAINS_HZ,
             "normalise": "(x - median(x)) / ((q75 - q25) / 1.349 + 1e-8), per window",
             "note": "Training filtered whole recordings with zero-phase filters. The app "
                     "must reproduce this on a rolling buffer; check it with raw-signal "
-                    "golden vectors before release."},
+                    "golden vectors before release. notch_hz is the training notch; the "
+                    "app notches at device_notch_hz, the local grid (60 Hz in Saudi "
+                    "Arabia), which differs inside the model band by under 0.06 dB "
+                    "(tests/test_device_notch.py)."},
         **{k: v for k, v in meta_k.items() if k != "verification"},
         "training": {k2: ck.get(k2) for k2 in ("epoch", "augment", "gamma", "extra_negatives",
                                                 "val_beat_f1", "val_macro_f1", "cache_hash")
