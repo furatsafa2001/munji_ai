@@ -514,14 +514,20 @@ def part_icentia(lab: Labeller, raw: Path, per_patient: int, skip: int, max_pati
     per_kind = {k: np.zeros(5, int) for k in EVENT_KINDS}     # model, expert gated, expert all, false, missed
     lost = {k: 0 for k in EVENT_KINDS}
     by_pat = defaultdict(lambda: defaultdict(float))
-    burden = []
+    burden, skipped = [], []
     t_start = time.time()
     for i, (pid, name) in enumerate(plan):
         try:
             rec = load_record("icentia11k", name, raw)
-        except FileNotFoundError:
+        except (FileNotFoundError, OSError) as e:
+            # A drive that drops mid-run lands here. Said out loud, so a short
+            # run never reads as a complete one.
+            skipped.append(name)
+            print(f"  {i + 1}/{len(plan)} {name}: NOT READ ({type(e).__name__})", flush=True)
             continue
         if len(rec.beat_samples) < 2:
+            skipped.append(name)
+            print(f"  {i + 1}/{len(plan)} {name}: no annotated beats, skipped", flush=True)
             continue
         lo, hi = int(rec.beat_samples.min()), int(rec.beat_samples.max()) + 1
         hours = (hi - lo) / rec.fs / 3600.0
@@ -555,6 +561,10 @@ def part_icentia(lab: Labeller, raw: Path, per_patient: int, skip: int, max_pati
               f"   {el / 60:.0f} min, about {el / (i + 1) * (len(plan) - i - 1) / 60:.0f} min left", flush=True)
 
     days = tot["hours"] / 24.0
+    if skipped:
+        print(f"\nWARNING: {len(skipped)} of {len(plan)} records not read: {', '.join(skipped[:10])}"
+              + (" ..." if len(skipped) > 10 else "")
+              + "\nCheck the data drive is connected and run again before using these numbers.")
     if not days:
         print("nothing read")
         return

@@ -1,8 +1,8 @@
 # Beat rules in daily life: Icentia11k validation
 
-Status (6 December 2026): method fixed before the first run (below). Script:
-`python -m munji_ai.eval.eval_beats_model --part icentia`. Results go at the
-end after the run.
+Status: method fixed before the first run (6 December 2026); run on
+10 December 2026, results at the end. Script:
+`python -m munji_ai.eval.eval_beats_model --part icentia`.
 
 ## Why
 
@@ -68,6 +68,47 @@ after the run, with the numbers.
 - A couplet the model gives where the expert has a triplet counts as one false
   couplet and one missed triplet.
 
-## Results
+## Results (10 December 2026)
 
-After the run.
+All 129 records read: 43 patients, 3 records each, 147.6 h, 17 minutes. The
+gate refused 4.0% of beat windows (1.9% on the beat cache's validation
+windows, `eval/gate_beat_windows.py`).
+
+| Finding | Expert | Model | Matched | False | Missed | False per 24 h | Right |
+|---|---|---|---|---|---|---|---|
+| NSVT | 0 | 0 | 0 | 0 | 0 | 0 | - |
+| Run of 30 s or more | 0 | 0 | 0 | 0 | 0 | 0 | - |
+| WCT alert | 0 | 0 | 0 | 0 | 0 | 0 | - |
+| Couplet | 36 | 50 | 27 | 23 | 9 | 3.74 | 54% |
+| Triplet | 0 | 0 | 0 | 0 | 0 | 0 | - |
+| Bigeminy | 4 | 7 | 3 | 4 | 1 | 0.65 | 43% |
+| Trigeminy | 14 | 18 | 13 | 5 | 1 | 0.81 | 72% |
+
+"Right" is the share of the model's findings the expert labels also give. One
+expert couplet was lost to the gate.
+
+- **PVC burden:** PVC share of beats 0.61% (model) against 0.56% (expert).
+  The report tier of each record is the expert's in 126 of 127 records; the
+  other is one step up, none to info. Median difference +0.02 points. Largest
+  difference p00084_s09: model 10.0%, expert 7.3%.
+- **PACs per 24 h:** model 1,730, expert 1,139, so 1.5 times.
+- **By patient:** 32 false findings in all; p00084 has 14, p00255 6, p00299 5.
+  Three patients carry 25 of them (78%).
+
+### Reading
+
+- **WCT, the only alert here:** none false in 147.6 h. With none in 6.15
+  days, the rate is below about 0.5 per 24 h at 95% confidence (rule of
+  three). The expert labels have no NSVT and no sustained run in these
+  records either, so this run says nothing about catching them.
+- **Couplets:** about half the model's couplets are not in the expert labels,
+  and it gives 1.4 times as many. Bigeminy rests on 7 findings, too few to
+  judge. Trigeminy holds better (72%).
+- **PAC count:** 1.5 times the expert's. Consistent with the beat model's
+  precision being measured on ectopy-rich windows (model card, 2.3): when
+  PACs are rare, the same false PACs are a bigger share.
+- **Three patients carry most false findings.** Whether those are model
+  errors or label noise is not known; pictures of their windows
+  (`eval/hard_patients.py`) would tell.
+- **Open, for a decision with the numbers:** how the report shows couplet,
+  bigeminy and PAC counts (as they are, marked as estimates, or held back).

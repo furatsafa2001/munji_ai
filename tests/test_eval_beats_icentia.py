@@ -149,6 +149,25 @@ check("the edited model: one couplet false, one missed, none matched",
 check("the other findings still match", row(out, "bigeminy")[1:6] == ["1", "1", "1", "0", "0"])
 check("false findings listed by patient", f"icentia11k:{val_p}" in out.split("false findings by patient")[-1])
 
+def run_missing():
+    E.list_records = lambda key, raw: [rec.name, f"{val_p}_s98"]
+
+    def load(key, name, raw):
+        if name.endswith("s98"):
+            raise FileNotFoundError(name)
+        return rec
+    E.load_record = load
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        E.part_icentia(E.Labeller(None, None, gate=False, quiet=True), Path("."), per_patient=2, skip=0,
+                       max_patients=0)
+    return buf.getvalue()
+
+
+out = run_missing()
+check("a record that cannot be read is said out loud, with a warning at the end",
+      "NOT READ" in out and "WARNING: 1 of 2 records not read" in out)
+
 if FAILED:
     print(f"\n{len(FAILED)} check(s) failed")
     sys.exit(1)
