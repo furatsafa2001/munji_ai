@@ -1,4 +1,4 @@
-"""The beat model's second look before a brady or pause alert.
+"""The beat model's second look before a brady, pause or tachycardia alert.
 
     from munji_ai.rules.beat_check import BeatTrack
     track = BeatTrack()
@@ -16,11 +16,18 @@ already runs on every beat window. Before a brady or pause finding becomes an
 alert, the beat model's beats in the same 40 s rate window go through the
 rate engine's own rules (report_from_beats): a brady finding is kept only if
 those beats give a brady finding too, a pause only if they give a pause or an
-asystole (check_findings). Asystole, tachycardia and the rest are never held.
-A rate window the beat model did not cover whole keeps every finding: no
-evidence against them. Nothing here is new: the windows, the gate line, the
-dedup, the EC13 floor and the rules are the app's. The rule passed its bars
-twice (experiments/beat_check_eval.py, experiments/beat_check_more.py).
+asystole (check_findings). Asystole and the rest are never held. A rate window
+the beat model did not cover whole keeps every finding: no evidence against
+them. Nothing here is new: the windows, the gate line, the dedup, the EC13
+floor and the rules are the app's. The rule passed its bars twice
+(experiments/beat_check_eval.py, experiments/beat_check_more.py).
+
+The same check before a tachycardia finding (check_findings with tachy=True,
+config.BEAT_CHECK_TACHY): kept only if the beat model's beats give a
+tachycardia finding too, any of the family. Every false tachycardia alert on
+the new Icentia11k patients was beats counted on top of the real ones, T waves
+and noise (experiments/tachy_false_why.py); the beat model marks QRS
+complexes. It passed its bars (experiments/tachy_check_eval.py).
 
 The beats, exactly as the evaluation made them
 ---------------------------------------------
@@ -79,13 +86,15 @@ def report_from_beats(beats, start: int, end: int, fs: int = TARGET_FS) -> RateR
     return rep
 
 
-def check_findings(findings, bm_rep: RateReport) -> tuple:
+def check_findings(findings, bm_rep: RateReport, tachy: bool = False) -> tuple:
     """(kept, held): each brady finding the beat model's report gives no brady finding for, and each pause it
-    gives no pause or asystole for, is held; every other finding is kept."""
+    gives no pause or asystole for, is held; with tachy, also each tachycardia finding (tachycardia, extreme or
+    sustained) it gives no tachycardia finding for. Every other finding is kept, an asystole always."""
     have = {f.family for f in bm_rep.findings}
     kept, held = [], []
     for f in findings:
-        if (f.family == "brady" and "brady" not in have) or (f.kind == "pause" and "absence" not in have):
+        if ((f.family == "brady" and "brady" not in have) or (f.kind == "pause" and "absence" not in have)
+                or (tachy and f.family == "tachy" and "tachy" not in have)):
             held.append(f)
         else:
             kept.append(f)

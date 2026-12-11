@@ -16,6 +16,42 @@ The report:  row "doctor report: abrupt start or end" (FINAL_REPORT), an
 The other rows stay for comparison and are reported only. The rules, their
 basis and every result are in docs/fast_narrow_rhythm.md.
 
+Candidate (2 December 2026): reported, it does not set the exit code
+-------------------------------------------------------------------
+RATE150: a notification when the rate held 30 s is 150 bpm or more, naming
+no rhythm: the app's 180 notification (rate_engine_near) with its line at
+150, run over every window of each record as the app would. Basis: AHA ACLS
+2025, a tachyarrhythmia's heart rate is typically 150/min or more. The app
+would then ask the patient about symptoms; that part is the app's and is not
+measured here. Bars, fixed before the run: with it, more SVT episodes of 30 s
+or more that reached 150 bpm get an alert of any name than now; NSRDB at most
+0.29 per 24 h, every one counted as false (the alert's bar). Reported: per
+set and 24 h, on VT or VF, on SVT or AFL, on AF, and other.
+Result (2 December 2026): FAIL. It caught 14 of the 17 (5 now), but gave
+1.12 notifications per 24 h on NSRDB, every one false.
+
+Candidate 2 (2 December 2026): reported, it does not set the exit code
+---------------------------------------------------------------------
+NOT_SINUS, row "label: RhythmNet not sinus": the alert's checks without its
+two onset checks, which an SVT hovering round 150 fails, and RhythmNet's call
+in their place. At each decision: a rate of 150 or more over the last 30 s,
+80% of the beats keep the patient's own beat, no VT run, regular on the fast
+run's own beats, not AF by the Lorenz score (all as the alert), and the
+latest 30 s rhythm window RhythmNet has scored does not have NSR as its top
+class. A regular narrow tachycardia that is neither sinus nor AF falls in the
+SVT group of the 2015 ACC/AHA/HRS guideline, atrial flutter included
+(RhythmNet reads flutter as AF; with fixed conduction its RR is regular). The
+top class is the model's own call: our choice, fixed before the run, no
+threshold tuned. No new model: RhythmNet already runs every 15 s in the app.
+It is added to the alert, not put in its place.
+Bars, fixed before the run: with it, more SVT episodes of 30 s or more that
+reached 150 bpm get an alert of any name than now; no label touching VT or
+VF; NSRDB at most 0.29 false labels per 24 h; no label on exercise
+(fast_narrow_exercise.py, which runs RhythmNet for it). Reported: its false
+labels per 24 h on the other sets, and why it stayed silent in each SVT
+episode. NSRDB and LTAFDB are read without leakage (below); RhythmNet never
+saw the other sets.
+
 Why
 ---
 The first AI document, which the client approved, promises a "fast narrow
@@ -283,6 +319,11 @@ REPORT_LZ = "report: Lorenz, not RhythmNet"
 NOTIFY_BPM = float(C.NOTIFY_TACHY_URGENT_BPM)  # 180: MCOT, ARIC
 NOTIFY_SEC = float(C.NOTIFY_SUSTAIN_SEC)       # held 30 s
 REPORT_FAST_BPM = float(C.HR_TACHY["critical"])  # 150: the report's critical tachycardia tier
+CAND_BPM = 150.0                                 # the candidate: AHA ACLS 2025, tachyarrhythmia typically 150 or more
+RATE150 = f"rate {CAND_BPM:.0f}+ held 30 s (candidate)"
+NOT_SINUS = "label: RhythmNet not sinus"         # candidate 2 (module docstring)
+NSR_IDX = C.RHYTHM_CLASSES.index("NSR")
+AF_IDX = C.RHYTHM_CLASSES.index("AF")
 TACHY_BEATS = int(C.RATE_RUN_BEATS["tachy"])     # held over 17 beats
 CONFIGS = [
     (PRIMARY, BASE),
@@ -295,6 +336,7 @@ CONFIGS = [
     (SLOWER, {**BASE, "on": FAST_BPM, "af": False, "lz": True, "slower": True}),
     (DOCTOR, {**BASE, "af": False, "lz": True, "organized": True, "no_onset": True}),
     (DOCTOR_PSVT, {**BASE, "af": False, "lz": True, "organized": True, "no_onset": True, "abrupt": True}),
+    (NOT_SINUS, {**BASE, "af": False, "lz": True, "no_onset": True, "rn": True}),
     (REPORT, {**BASE, "R": SVT_BPM}),
     (REPORT_LZ, {**BASE, "R": SVT_BPM, "af": False, "lz": True}),
 ]
@@ -451,6 +493,45 @@ def _load_rhythm(path: Path, device):
     return m.to(device).eval()
 
 
+def window_ends(n: int, offset_s: float = 0.0) -> np.ndarray:
+    """End times in s of n rhythm windows (30 s at the deployment stride),
+    from the analysed span's start (offset_s: where it starts in the record)."""
+    return (np.arange(n) * C.WINDOW_STRIDE_SEC["rhythm"] + C.WINDOW_SEC["rhythm"]) - offset_s
+
+
+def rhythm_probs(model, signal: np.ndarray, device, batch: int = 256) -> np.ndarray:
+    """RhythmNet's softmax, one row per 30 s window at the deployment stride,
+    columns in config.RHYTHM_CLASSES' order: af_alarm_rate.window_scores'
+    windows and normalisation with every class kept, so its AF column is
+    window_scores' P(AF)."""
+    import torch
+    import torch.nn.functional as F
+    from munji_ai.eval import af_alarm_rate as A
+    win, stride = C.window_samples(A.STAGE), C.stride_samples(A.STAGE)
+    n_cls = len(C.RHYTHM_CLASSES)
+    if len(signal) < win:
+        return np.zeros((0, n_cls), np.float32)
+    starts = np.arange(0, len(signal) - win + 1, stride)
+    out = np.empty((len(starts), n_cls), np.float32)
+    model.eval()
+    with torch.no_grad():
+        for i in range(0, len(starts), batch):
+            s = starts[i:i + batch]
+            W = signal[s[:, None] + np.arange(win)[None, :]]
+            x = torch.from_numpy(A._normalize_rows(W).astype(np.float32)).to(device)
+            out[i:i + len(s)] = F.softmax(model(x), dim=-1).cpu().numpy()
+    return out
+
+
+def sinus_block(probs: np.ndarray, offset_s: float = 0.0) -> tuple:
+    """(window end times in s, not sinus) from rhythm_probs' rows: not sinus
+    where the window's top class is not NSR. The top class is the model's own
+    call: our choice, fixed before the run, no threshold tuned."""
+    pr = np.asarray(probs, float).reshape(-1, len(C.RHYTHM_CLASSES))
+    other = np.argmax(pr, axis=1) != NSR_IDX if len(pr) else np.zeros(0, bool)
+    return window_ends(len(other), offset_s), other
+
+
 def af_block(p_af: np.ndarray, offset_s: float = 0.0) -> tuple:
     """(window end times in s, blocked) from P(AF) per 30 s window at the
     deployment stride: blocked where that window says AF or an AF episode is
@@ -464,12 +545,13 @@ def af_block(p_af: np.ndarray, offset_s: float = 0.0) -> tuple:
     for i, v in enumerate(pos):
         ep.step(bool(v))
         blocked[i] = bool(v) or ep.active
-    ends = (np.arange(len(pos)) * C.WINDOW_STRIDE_SEC["rhythm"] + C.WINDOW_SEC["rhythm"]) - offset_s
-    return ends, blocked
+    return window_ends(len(pos), offset_s), blocked
 
 
 def blocked_at(t: np.ndarray, af) -> np.ndarray:
-    """Per decision time: the latest rhythm window that has ended says AF."""
+    """Per decision time: the flag of the latest rhythm window that has ended
+    (af_block's "says AF", or sinus_block's "not sinus"). False before the
+    first window and everywhere when RhythmNet did not run (af None)."""
     if af is None:
         return np.zeros(len(t), bool)
     ends, blocked = af
@@ -503,13 +585,14 @@ def _merged(spans) -> list:
     return out
 
 
-def rate_engine_near(ends: np.ndarray, wbeats: list, fs: int, step: float, spans) -> tuple:
+def rate_engine_near(ends: np.ndarray, wbeats: list, fs: int, step: float, spans, bpm: float = NOTIFY_BPM) -> tuple:
     """The rate engine and the decision layer's tachycardia family on the 40 s
     windows near the spans (s, e) given: (times a tachycardia notification
     starts, times a window holds the report's fast-rate line). Each span is
     read from far enough before it (the episode's quiet windows plus one
     window) that a notification already open before it is not counted as new.
-    Only near the spans: held_rates_for is slow on a 24 h record."""
+    Only near the spans: held_rates_for is slow on a 24 h record. bpm: the
+    notification's line, held 30 s (the app's 180; the candidate's 150)."""
     from munji_ai.decision.decision_layer import DecisionConfig, RATE_FAMILIES, _Episode
     from munji_ai.rules.rate_engine import held_rates, held_rates_for
     t = np.asarray(ends) / fs
@@ -522,7 +605,7 @@ def rate_engine_near(ends: np.ndarray, wbeats: list, fs: int, step: float, spans
             rr = np.diff(wbeats[w]) / fs
             _, f30 = held_rates_for(rr, NOTIFY_SEC)
             _, f17 = held_rates(rr, TACHY_BEATS)
-            if ep.step(bool(np.isfinite(f30) and f30 >= NOTIFY_BPM)):
+            if ep.step(bool(np.isfinite(f30) and f30 >= bpm)):
                 starts.append(t[w])
             if np.isfinite(f17) and f17 >= REPORT_FAST_BPM:
                 fast.append(t[w])
@@ -761,11 +844,13 @@ def fast_runs(ts: np.ndarray, R: float):
     return T.onset_runs(ts, R if R == SVT_BPM else R - 1e-9)
 
 
-CHECKS = ("alike", "regular", "onset", "VT", "not AF", "Lorenz", "reach", "before", "organized", "abrupt")
+CHECKS = ("alike", "regular", "onset", "VT", "not AF", "Lorenz", "reach", "before", "organized", "abrupt",
+          "not sinus")
 ROW_CHECKS = {PRIMARY: CHECKS[:5], NO_AF: CHECKS[:4], LORENZ: CHECKS[:4] + ("Lorenz",),
               LORENZ_150: CHECKS[:4] + ("Lorenz",), LORENZ_REACH: CHECKS[:4] + ("Lorenz", "reach"),
               SLOWER: CHECKS[:4] + ("Lorenz", "before"), DOCTOR: ("alike", "VT", "RR ok"),
-              DOCTOR_PSVT: ("alike", "VT", "RR ok", "abrupt")}
+              DOCTOR_PSVT: ("alike", "VT", "RR ok", "abrupt"),
+              NOT_SINUS: ("alike", "regular", "VT", "Lorenz", "not sinus")}
 
 
 def passes(dec: dict, af_blocked: np.ndarray, c: dict) -> dict:
@@ -774,7 +859,9 @@ def passes(dec: dict, af_blocked: np.ndarray, c: dict) -> dict:
     run's own beats (c["reg_run"]) or the whole 30 s. Lorenz: not AF by the Lorenz score;
     unclassified (NaN) never blocks. reach: the run over 100 got to 150 within
     30 s of its start. before: the app's 30 s rate just before the run's first
-    beat was under the run's line (no usable rate there fails)."""
+    beat was under the run's line (no usable rate there fails). not sinus:
+    RhythmNet's latest window does not have NSR as its top class (never
+    without RhythmNet)."""
     lz = dec.get("lz", np.full(len(dec["t"]), NAN))
     stab = dec["stab_run"] if c.get("reg_run") else dec["stab"]
     with np.errstate(invalid="ignore"):
@@ -785,7 +872,8 @@ def passes(dec: dict, af_blocked: np.ndarray, c: dict) -> dict:
                 "before": dec["before"][c["on"]] < c["on"] if "before" in dec else np.zeros(len(dec["t"]), bool),
                 "organized": dec.get("organized", np.zeros(len(dec["t"]), bool)),
                 "abrupt": dec.get("abrupt", np.zeros(len(dec["t"]), bool)),
-                "RR ok": ((stab <= T.STABILITY_MS) & ~(lz > LZ_AF)) | dec.get("organized", np.zeros(len(dec["t"]), bool))}
+                "RR ok": ((stab <= T.STABILITY_MS) & ~(lz > LZ_AF)) | dec.get("organized", np.zeros(len(dec["t"]), bool)),
+                "not sinus": dec.get("not_sinus", np.zeros(len(dec["t"]), bool))}
 
 
 def condition(dec: dict, c: dict, af_blocked: np.ndarray) -> np.ndarray:
@@ -811,6 +899,8 @@ def condition(dec: dict, c: dict, af_blocked: np.ndarray) -> np.ndarray:
         cond &= p["before"]
     if c.get("abrupt"):
         cond &= p["abrupt"]
+    if c.get("rn"):
+        cond &= p["not sinus"]
     return cond
 
 
@@ -905,12 +995,14 @@ def updated_corr(b: dict, every: int = bm.UPD_CHECK_EVERY) -> tuple:
     return corr, up
 
 
-def process(rec, negative: bool, step: float, af=None, af_fire=None, update: bool = False) -> dict:
+def process(rec, negative: bool, step: float, af=None, af_fire=None, update: bool = False, rn=None) -> dict:
     """The label and the report for one record. af: af_block's output for the
     analysed span, or None when no RhythmNet was run (the AF check then never
     blocks, and af_checked is False). af_fire: af_alert_times for the same
     span, or None (the AF/AFL alert column is then not known). update: with
-    the template update (updated_corr)."""
+    the template update (updated_corr). rn: sinus_block's output for the same
+    span, or None (the row NOT_SINUS then never labels, and rn_checked is
+    False)."""
     b = T.beats_and_template(rec, step, annotated_span=negative)
     up = None
     if update:
@@ -919,8 +1011,13 @@ def process(rec, negative: bool, step: float, af=None, af_fire=None, update: boo
     ends, wbeats, pos, si, ts, first, corr = (b[k] for k in ("ends", "wbeats", "pos", "si", "ts", "first", "corr"))
     dec = decisions(ends, wbeats, pos, corr, fs, ts)
     blk = blocked_at(dec["t"], af)
+    dec["not_sinus"] = blocked_at(dec["t"], rn)
     cond = {name: condition(dec, c, blk) for name, c in CONFIGS}
     alerts = {name: T.alert_times(dec["t"], cond[name], step) for name, c in CONFIGS if name not in REPORTS}
+    # the candidate notification, over every window of the record, as the app would run it
+    t_all = np.asarray(ends) / fs
+    alerts[RATE150] = (rate_engine_near(ends, wbeats, fs, step, [(float(t_all[0]), float(t_all[-1]))], bpm=CAND_BPM)[0]
+                       if t_all.size else np.zeros(0))
 
     start100 = dec["onset"][SVT_BPM][3]
     last = runs_of(start100)
@@ -987,6 +1084,7 @@ def process(rec, negative: bool, step: float, af=None, af_fire=None, update: boo
                          **diagnose(dec, ps, s, e, step)})
     return {"dataset": rec.dataset, "name": rec.name, "patient": rec.patient, "hours": len(x) / fs / 3600.0,
             "n_beats": int(len(ts)), "ivs": ivs, "first": first[1] if first else None, "af_checked": af is not None,
+            "rn_checked": rn is not None,
             "alerts": alerts, "report": reports[REPORT], "report_lz": reports[REPORT_LZ], "lz_at": lz_at,
             "detail": detail, "detail_rows": detail_rows, "episodes": episodes,
             "renewed": len(up.log) if up is not None else 0, "refused": up.refused if up is not None else 0}
@@ -1005,15 +1103,16 @@ def _work(job) -> dict:
         from munji_ai.data.loader import load_record
         rec = read_shdb(Path(name)) if ds == "shdbaf" else load_record(ds, name, raw)
         lo = int(rec.beat_samples.min()) if ds in SPAN_SETS and len(rec.beat_samples) >= 2 else 0
-        af = af_fire = None
+        af = af_fire = rn = None
         if rhythm is not None:
             if rhythm not in _MODELS:
                 _MODELS[rhythm] = _load_rhythm(Path(rhythm), torch.device(device))
-            af_eval = _experiment_af()
-            p = af_eval.window_scores(_MODELS[rhythm], rec.signal, torch.device(device))
+            pr = rhythm_probs(_MODELS[rhythm], rec.signal, torch.device(device))
+            p = pr[:, AF_IDX]                        # window_scores' P(AF)
             af = af_block(p, offset_s=lo / rec.fs)
             af_fire = af_alert_times(p, offset_s=lo / rec.fs)
-        r = process(rec, ds in SPAN_SETS, step, af, af_fire, update)
+            rn = sinus_block(pr, offset_s=lo / rec.fs)
+        r = process(rec, ds in SPAN_SETS, step, af, af_fire, update, rn)
     except Exception as e:                           # noqa: BLE001  one bad record must not end the run
         return {"dataset": ds, "name": Path(name).stem, "error": f"{type(e).__name__}: {e}"}
     r["secs"] = time.time() - t1
@@ -1104,7 +1203,8 @@ def report(results: list) -> dict:
     print(f"records without a template (no label): {sum(r['first'] is None for r in results)} of {len(results)}")
     unchecked = sorted({r["dataset"] for r in results if not r["af_checked"]})
     if unchecked:
-        print(f"WARNING  RhythmNet did not run on: {', '.join(unchecked)} (the AF check never blocks there)")
+        print(f"WARNING  RhythmNet did not run on: {', '.join(unchecked)} (the AF check never blocks there, and"
+              f" '{NOT_SINUS}' never labels there)")
     names = [n for n, _ in CONFIGS if n not in REPORTS]
     sc = {n: score(results, n) for n in names}
 
@@ -1167,9 +1267,9 @@ def report(results: list) -> dict:
         v = det[(d, n)].get(a, {})
         print(f"  {d} {n} {T._mmss(a)} in {k}: rate {T._f(v.get('bpm'))}, alike {T._f(v.get('share'), '{:.0%}')}, "
               f"onset {T._f(v.get('onset'), '{:.0%}')}, stab {T._f(v.get('stab'))} ms")
-    for row in (FINAL_ALERT, FINAL_REPORT, DOCTOR):
+    for row in (FINAL_ALERT, FINAL_REPORT, DOCTOR, NOT_SINUS):
         un = sc[row]["unsafe"]
-        what = "labels" if row == FINAL_ALERT else "entries"
+        what = "entries" if row in (FINAL_REPORT, DOCTOR) else "labels"
         print(f"\nUnsafe {what}, '{row}': {len(un)} (its 30 s touches VT or VF)")
         rows_ = {(r["dataset"], r["name"]): r["detail_rows"].get(row, {}) for r in results}
         for d, n, a, k in un:
@@ -1178,7 +1278,7 @@ def report(results: list) -> dict:
                   f" lz {T._f(v.get('lz'), '{:.2f}')}, start {T._f(v.get('start_drop'), '{:.0%}')},"
                   f" end {T._f(v.get('end_rise'), '{:.0%}')}")
     lz_at = {(r["dataset"], r["name"]): r["lz_at"] for r in results}
-    for name in (PRIMARY, NO_AF, LORENZ, LORENZ_REACH, SLOWER, DOCTOR, DOCTOR_PSVT):
+    for name in (PRIMARY, NO_AF, LORENZ, LORENZ_REACH, SLOWER, DOCTOR, DOCTOR_PSVT, NOT_SINUS):
         fl = sc[name]["false_list"]
         kinds = defaultdict(int)
         for *_, lab in fl:
@@ -1327,12 +1427,13 @@ def lorenz_cuts(results: list) -> dict:
 
 def verdict(rep: dict, name: str = FINAL_ALERT) -> tuple:
     """(code, lines): 0 PASS, 2 FAIL, 1 not run. A row without the AF check
-    needs no RhythmNet."""
+    or RhythmNet's call needs no RhythmNet."""
     sc, hours = rep["scores"][name], rep["hours"]
     tag = "ALERT" if name == FINAL_ALERT else "CANDIDATE"
     if "nsrdb" not in hours or not ({"cudb", "vfdb", "ltafdb", "svdb"} & set(hours)):
         return 1, [f"  {tag} not run (needs NSRDB and sets with VT or VF labels)"]
-    if dict(CONFIGS)[name]["af"] and not rep.get("af_all", True):
+    c = dict(CONFIGS)[name]
+    if (c["af"] or c.get("rn")) and not rep.get("af_all", True):
         return 1, [f"  {tag} not run (RhythmNet did not run on every set: see the warning above)"]
     per_day = sc["false"]["nsrdb"] / (hours["nsrdb"] / 24.0)
     safe, fa_ok = not sc["unsafe"], per_day <= MAX_FALSE_NSRDB
@@ -1341,13 +1442,94 @@ def verdict(rep: dict, name: str = FINAL_ALERT) -> tuple:
         f"  NSRDB    {per_day:.2f} false labels per 24 h  ->  {'PASS' if fa_ok else 'FAIL'} (at most {MAX_FALSE_NSRDB})"]
 
 
+def rate150_section(results: list, rep: dict) -> tuple:
+    """The candidate notification RATE150 against its bars, fixed before the run
+    (module docstring, "Candidate"): (code, lines), 0 PASS, 2 FAIL, 1 not judged.
+    It never sets the exit code."""
+    hours, now_sc = rep["hours"], rep["scores"][SLOWER]
+    n = now = with150 = alone = 0
+    for r in results:
+        al = np.asarray(r["alerts"][RATE150], float)
+        for ep in r["episodes"]:
+            if ep["label"] != "SVT" or ep["dur"] < SUSTAIN or ep["peak"] < FAST_BPM:
+                continue
+            key = (r["dataset"], r["name"], ep["s"])
+            got_now = any(_got(v) for v in (now_sc["caught"].get(key), ep.get("rate_alert", NAN),
+                                              ep.get("af_alert", NAN)))
+            got150 = bool(((al >= ep["s"]) & (al <= ep["e"] + SUSTAIN)).any())
+            n, now, alone = n + 1, now + got_now, alone + got150
+            with150 += got_now or got150
+    lines = [f"  SVT of 30 s or more that reached {FAST_BPM:.0f} bpm: {n}. An alert of any name now: {now}; "
+             f"with the candidate: {with150} (the candidate alone: {alone})"]
+    per = defaultdict(lambda: defaultdict(int))
+    for r in results:
+        for a in r["alerts"][RATE150]:
+            k = classify(float(a), r["ivs"])
+            kind = ("on VT or VF" if k.startswith("unsafe:") else "on SVT or AFL" if k in NAMED
+                    else "on AF" if k == "false:AF" else "other (false)")
+            per[r["dataset"]][kind] += 1
+    for d, h in hours.items():
+        c = per.get(d, {})
+        lines.append(f"  {d:<8} {sum(c.values()) / (h / 24.0):.2f} per 24 h: "
+                     + ", ".join(f"{k} {v / (h / 24.0):.2f}" for k, v in sorted(c.items())) if c else
+                     f"  {d:<8} 0.00 per 24 h")
+    if "nsrdb" not in hours or not n:
+        return 1, lines + ["  CANDIDATE not judged (needs NSRDB and SVT that reached 150 bpm)"]
+    false_day = sum(per["nsrdb"].values()) / (hours["nsrdb"] / 24.0)
+    more, fa_ok = with150 > now, false_day <= MAX_FALSE_NSRDB
+    lines += [f"  CATCH    {with150} of {n} with it, {now} now  ->  {'PASS' if more else 'FAIL'} (more than now)",
+              f"  NSRDB    {false_day:.2f} per 24 h, every one false  ->  {'PASS' if fa_ok else 'FAIL'} "
+              f"(at most {MAX_FALSE_NSRDB})"]
+    return (0 if more and fa_ok else 2), lines
+
+
+def not_sinus_section(results: list, rep: dict) -> tuple:
+    """Candidate 2, NOT_SINUS, against its bars fixed before the run (module
+    docstring): (code, lines), 0 PASS, 2 FAIL, 1 not judged. It never sets the
+    exit code. Added to the alert, not in its place: an SVT counts as caught
+    when the alert, the 180 notification, the AF/AFL alert or the candidate
+    reached the patient. The exercise bar is fast_narrow_exercise.py's."""
+    code, vlines = verdict(rep, NOT_SINUS)
+    if code == 1:
+        return 1, vlines
+    hours, now_sc, sc = rep["hours"], rep["scores"][SLOWER], rep["scores"][NOT_SINUS]
+    n = now = with_it = alone = 0
+    for r in results:
+        for ep in r["episodes"]:
+            if ep["label"] != "SVT" or ep["dur"] < SUSTAIN or ep["peak"] < FAST_BPM:
+                continue
+            key = (r["dataset"], r["name"], ep["s"])
+            got_now = any(_got(v) for v in (now_sc["caught"].get(key), ep.get("rate_alert", NAN),
+                                              ep.get("af_alert", NAN)))
+            got_c = sc["caught"].get(key) is not None
+            n, now, alone = n + 1, now + got_now, alone + got_c
+            with_it += got_now or got_c
+    lines = [f"  SVT of 30 s or more that reached {FAST_BPM:.0f} bpm: {n}. An alert of any name now: {now}; "
+             f"with the candidate added: {with_it} (the candidate alone: {alone})"] + vlines
+    for d in ("ltafdb", "shdbaf", "svdb", "cudb", "vfdb"):
+        if d in hours:
+            lines.append(f"  {d:<8} {sc['false'][d] / (hours[d] / 24.0):.2f} false labels per 24 h (reported)")
+    lines.append(f"  labels on SVT or AFL: {sum(sc['named'].values())} (reported)")
+    if not n:
+        return 1, lines + ["  CANDIDATE not judged (no SVT that reached 150 bpm)"]
+    more = with_it > now
+    lines += [f"  CATCH    {with_it} of {n} with it, {now} now  ->  {'PASS' if more else 'FAIL'} (more than now)",
+              "  EXERCISE its last bar (no label on exercise): python experiments/fast_narrow_exercise.py"]
+    return (0 if code == 0 and more else 2), lines
+
+
 # ------------------------------------------------------------------ main
+def default_rhythm_ckpt(path=None):
+    """The final RhythmNet: path when it exists, else checkpoints/rhythm_final/
+    rhythm_net.pt or checkpoints/rhythm_net.pt; None when there is none."""
+    cands = ([Path(path)] if path else []) + [Path("checkpoints/rhythm_final/rhythm_net.pt"),
+                                              Path("checkpoints/rhythm_net.pt")]
+    return next((p for p in cands if p.exists()), None)
+
+
 def _rhythm_paths(a) -> tuple:
     """(final checkpoint or None, {(dataset, record): fold checkpoint})."""
-    final = next((p for p in [a.rhythm_ckpt] if p and p.exists()), None)
-    if final is None:
-        final = next((p for p in (Path("checkpoints/rhythm_final/rhythm_net.pt"), Path("checkpoints/rhythm_net.pt"))
-                      if p.exists()), None)
+    final = default_rhythm_ckpt(a.rhythm_ckpt)
     folds = {}
     oof = a.rhythm_cv / "rhythm_oof.npz"
     if oof.exists():
@@ -1478,6 +1660,17 @@ def main(argv=None) -> int:
                     print(f"  {d:<8} {s2['false'][d] / (rep['hours'][d] / 24.0):.2f} false labels per 24 h (reported)")
             print(f"  SVT150   {s2['fast'][0]}/{s2['fast'][1]} SVT episodes that reached 150 bpm labelled (reported)")
             print(f"  CANDIDATE  ->  {'PASS' if c2 == 0 else 'FAIL'}")
+    c150, lines150 = rate150_section(results, rep)
+    print(f"\nCANDIDATE '{RATE150}': a notification, named no rhythm (reported, does not set the exit code)")
+    print("\n".join(lines150))
+    if c150 != 1:
+        print(f"  CANDIDATE  ->  {'PASS' if c150 == 0 else 'FAIL'}")
+    cns, lines_ns = not_sinus_section(results, rep)
+    print(f"\nCANDIDATE 2 '{NOT_SINUS}': the alert's checks, RhythmNet's call in place of the onset checks"
+          " (reported, does not set the exit code)")
+    print("\n".join(lines_ns))
+    if cns != 1:
+        print(f"  CANDIDATE  ->  {'PASS' if cns == 0 else 'FAIL'}")
     print(f"\n{time.time() - t0:.0f} s")
     return code
 

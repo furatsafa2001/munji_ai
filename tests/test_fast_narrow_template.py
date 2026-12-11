@@ -193,9 +193,13 @@ def main() -> int:
           sc["long"]["SVT"] == [1, 1] and not sc["unsafe"] and not sc["false"], f"{dict(sc['long'])}")
     e0 = r_svt["episodes"][0]
     check("the episode reached 150, every check passed there, nothing kept it silent",
-          e0["peak"] > 170 and e0["fast_s"] >= 60 and set(e0["why"].values()) == {"-"}
-          and all(v == 1.0 for k_, v in e0["pass"].items() if k_ != "organized") and sc["fast"] == [1, 1] and e0["lz"] < -0.5,
+          e0["peak"] > 170 and e0["fast_s"] >= 60 and set(v for n_, v in e0["why"].items() if n_ != G.NOT_SINUS) == {"-"}
+          and all(v == 1.0 for k_, v in e0["pass"].items() if k_ not in ("organized", "not sinus"))
+          and sc["fast"] == [1, 1] and e0["lz"] < -0.5,
           f"{e0['peak']:.0f} {e0['fast_s']} {e0['why']} {e0['pass']} lz {e0['lz']}")
+    check("without RhythmNet, candidate 2 never labels: 'not sinus' is why",
+          r_svt["alerts"][G.NOT_SINUS].size == 0 and e0["why"][G.NOT_SINUS] == "not sinus"
+          and e0["pass"]["not sinus"] == 0.0 and not r_svt["rn_checked"], str(e0["why"]))
     ep = r_svt["report"][0] if r_svt["report"] else {}
     check("and the report holds one PSVT episode, about 151 to 241 s (ended abruptly)", len(r_svt["report"]) == 1
           and ep["psvt"] and abs(ep["s"] - 151) < 3 and abs(ep["e"] - 241) < 3, str(r_svt["report"]))
@@ -300,6 +304,97 @@ def main() -> int:
           str(r_ramp["alerts"][G.DOCTOR].tolist()))
     check("the same sinus, gradual up and down: the row 'abrupt start or end' does not enter it",
           r_ramp["alerts"][G.DOCTOR_PSVT].size == 0, str(r_ramp["alerts"][G.DOCTOR_PSVT].tolist()))
+    sc150 = G.score([r_svt], G.RATE150)
+    check("the candidate (150 or more held 30 s): one notification, in the SVT, none false",
+          sc150["fast"] == [1, 1] and not sc150["false"] and r_svt["alerts"][G.RATE150].size == 1,
+          str(r_svt["alerts"][G.RATE150].tolist()))
+    check("the candidate: none in the SVT at 130", r_slow["alerts"][G.RATE150].size == 0,
+          str(r_slow["alerts"][G.RATE150].tolist()))
+    check("the candidate fires on sinus climbing to 170 (RAMP): its cost, it names no rhythm",
+          r_ramp["alerts"][G.RATE150].size >= 1, str(r_ramp["alerts"][G.RATE150].tolist()))
+    def one(caught, at, nsrdb_alerts=()):
+        ep = {"label": "SVT", "dur": 60.0, "peak": 165.0, "s": 100.0, "e": 160.0, "rate_alert": None, "af_alert": None}
+        res = [{"dataset": "cudb", "name": "x", "episodes": [ep], "ivs": [(100.0, 160.0, "SVT")],
+                "alerts": {G.RATE150: np.array(at, float)}},
+               {"dataset": "nsrdb", "name": "y", "episodes": [], "ivs": [], "alerts": {G.RATE150: np.array(nsrdb_alerts)}}]
+        rep = {"hours": {"cudb": 1.0, "nsrdb": 24.0}, "scores": {G.SLOWER: {"caught": {("cudb", "x", 100.0): caught}}}}
+        return G.rate150_section(res, rep)
+    c_new, l_new = one(None, [130.0])
+    c_old, _ = one(5.0, [130.0])
+    c_noisy, _ = one(None, [130.0], nsrdb_alerts=[3600.0])
+    check("the candidate's bars: an SVT at 165 nothing catches now and it does: PASS; caught now too: FAIL (not more"
+          " than now); one NSRDB notification a day: FAIL (0.29)", (c_new, c_old, c_noisy) == (0, 2, 2), " | ".join(l_new))
+
+    print("candidate 2: RhythmNet's call in place of the onset checks")
+    pr = np.array([[0.8, 0.1, 0.1], [0.3, 0.6, 0.1], [0.2, 0.2, 0.6], [0.4, 0.35, 0.25]])
+    e_rn, f_rn = G.sinus_block(pr, offset_s=10.0)
+    check("not sinus: the window's top class is not NSR; windows end at 30 s, then every 15 s, from the span's start",
+          list(f_rn) == [False, True, True, False] and list(e_rn) == [20.0, 35.0, 50.0, 65.0], f"{f_rn} {e_rn}")
+    check("not sinus at a decision: the latest window that has ended; none before the first",
+          list(G.blocked_at(np.array([10.0, 40.0, 46.0]), G.sinus_block(pr))) == [False, False, True])
+    import torch
+    from munji_ai.eval import af_alarm_rate
+    from munji_ai.models.rhythm_net import build as build_rhythm
+    torch.manual_seed(0)
+    m_rn = build_rhythm().eval()
+    sig = np.random.default_rng(3).normal(0, 0.3, FS * 100)
+    pr_all = G.rhythm_probs(m_rn, sig, torch.device("cpu"))
+    p_af = af_alarm_rate.window_scores(m_rn, sig, torch.device("cpu"))
+    check("rhythm_probs: one row per window, the classes sum to 1, its AF column is window_scores' P(AF); too short:"
+          " none", pr_all.shape == (p_af.size, 3) and np.allclose(pr_all.sum(1), 1.0, atol=1e-5)
+          and np.allclose(pr_all[:, G.AF_IDX], p_af, atol=1e-6)
+          and G.rhythm_probs(m_rn, sig[:1000], torch.device("cpu")).shape == (0, 3), str(pr_all.shape))
+    win_n, stride_n = G.C.window_samples("rhythm"), G.C.stride_samples("rhythm")
+
+    def run_rn(parts, starts, labels, name, seed, cls):
+        """A record with RhythmNet's call fixed to one class in every window."""
+        x, _, _ = ecg(parts, seed)
+        probs = np.zeros((max(0, (x.size - win_n) // stride_n + 1), 3))
+        probs[:, G.C.RHYTHM_CLASSES.index(cls)] = 1.0
+        return G.process(record(x, starts, labels, name), negative=False, step=G.POS_STEP, rn=G.sinus_block(probs))
+    r_hov_o = run_rn(HOVER, [0, 151, 251], ["(N", "(SVTA", "(N"], "cu60", 13, "OTHER")
+    r_hov_n = run_rn(HOVER, [0, 151, 251], ["(N", "(SVTA", "(N"], "cu61", 13, "NSR")
+    check("an SVT hovering round 150 that RhythmNet calls not sinus: candidate 2 labels it, the alert does not",
+          r_hov_o["alerts"][G.NOT_SINUS].size == 1 and r_hov_o["alerts"][G.SLOWER].size == 0
+          and G.score([r_hov_o], G.NOT_SINUS)["fast"] == [1, 1] and r_hov_o["rn_checked"]
+          and r_hov_o["episodes"][0]["why"][G.NOT_SINUS] == "-",
+          str({k: r_hov_o["alerts"][k].tolist() for k in (G.NOT_SINUS, G.SLOWER)}))
+    check("the same SVT that RhythmNet calls sinus: candidate 2 silent, 'not sinus' is why",
+          r_hov_n["alerts"][G.NOT_SINUS].size == 0 and r_hov_n["episodes"][0]["why"][G.NOT_SINUS] == "not sinus",
+          str(r_hov_n["episodes"][0]["why"]))
+    r_svt_n = run_rn(SVT, [0, 151, 241], ["(N", "(SVTA", "(N"], "cu62", 0, "NSR")
+    check("an abrupt SVT that RhythmNet calls sinus: candidate 2 silent, the alert still labels it (added, not in"
+          " its place)", r_svt_n["alerts"][G.NOT_SINUS].size == 0 and r_svt_n["alerts"][G.SLOWER].size == 1)
+    r_ramp_n = run_rn(RAMP, [0], ["(N"], "cu63", 1, "NSR")
+    r_ramp_o = run_rn(RAMP, [0], ["(N"], "cu64", 1, "OTHER")
+    check("sinus climbing to 170: no label while RhythmNet calls it sinus, a false one if it did not (RhythmNet is"
+          " the only guard left: what the NSRDB and exercise bars measure)", r_ramp_n["alerts"][G.NOT_SINUS].size == 0
+          and r_ramp_o["alerts"][G.NOT_SINUS].size >= 1, str(r_ramp_o["alerts"][G.NOT_SINUS].tolist()))
+    r_afa = run_rn(AF_IRREG, [0, 151, 241], ["(N", "(AFIB", "(N"], "cu65", 2, "AF")
+    check("fast irregular AF that RhythmNet calls AF: candidate 2 silent (regular, and the Lorenz score)",
+          r_afa["alerts"][G.NOT_SINUS].size == 0)
+    r_run_o = run_rn(WITH_RUN, [0, 151, 156, 157.5, 243], ["(N", "(SVTA", "(VT", "(SVTA", "(N"], "cu66", 4, "OTHER")
+    r_vt_o = run_rn(VT_NEW, [0, 151, 241], ["(N", "(VT", "(N"], "cu67", 5, "OTHER")
+    check("4 wide beats inside a fast rhythm, and VT with a new shape, both 'not sinus': no unsafe label, no label"
+          " in the VT (the VT check and the patient's own beat)", G.score([r_run_o], G.NOT_SINUS)["unsafe"] == []
+          and r_vt_o["alerts"][G.NOT_SINUS].size == 0, str(G.score([r_run_o], G.NOT_SINUS)["unsafe"]))
+
+    def two(now_c, cand_c, nsrdb_false=0, unsafe=(), af_all=True):
+        ep = {"label": "SVT", "dur": 60.0, "peak": 165.0, "s": 100.0, "e": 160.0, "rate_alert": None, "af_alert": None}
+        key = ("cudb", "x", 100.0)
+        false = {"cudb": 0, "nsrdb": nsrdb_false}
+        rep = {"hours": {"cudb": 1.0, "nsrdb": 24.0}, "af_all": af_all,
+               "scores": {G.SLOWER: {"caught": {key: now_c}},
+                          G.NOT_SINUS: {"caught": {key: cand_c}, "unsafe": list(unsafe), "false": false, "named": {}}}}
+        return G.not_sinus_section([{"dataset": "cudb", "name": "x", "episodes": [ep]}], rep)
+    c_a, l_a = two(None, 20.0)
+    c_b, _ = two(5.0, 20.0)
+    c_c, _ = two(None, 20.0, nsrdb_false=1)
+    c_d, _ = two(None, 20.0, unsafe=[("cudb", "x", 120.0, "VT")])
+    c_e, _ = two(None, 20.0, af_all=False)
+    check("candidate 2's bars: caught by it alone: PASS; caught now too: FAIL (not more than now); one NSRDB label a"
+          " day: FAIL; a label touching VT: FAIL; RhythmNet not run on every set: not judged",
+          (c_a, c_b, c_c, c_d, c_e) == (0, 2, 2, 2, 1) and any("EXERCISE" in ln for ln in l_a), " | ".join(l_a))
     r_irr = run(IRREG, [0, 151, 241], ["(N", "(SVTA", "(N"], "cu98", seed=12)
     e3 = r_irr["episodes"][0]
     check("an irregular one at 170: silent, and 'regular' is why (its onset window, half calm sinus, does not"
@@ -367,6 +462,9 @@ def main() -> int:
     code, lines = G.verdict(rep, G.PRIMARY)
     check("verdict: a row with the AF check is not run without RhythmNet on every set",
           code == 1 and "RhythmNet" in lines[0], lines[0])
+    code2, lines2 = G.verdict(rep, G.NOT_SINUS)
+    check("verdict: candidate 2 is not run without RhythmNet on every set either",
+          code2 == 1 and "RhythmNet" in lines2[0], lines2[0])
     check("the final rules: the alert is 'onset 150, slower before', the report 'abrupt start or end'; the alert"
           " needs no RhythmNet", G.FINAL_ALERT == G.SLOWER and G.FINAL_REPORT == G.DOCTOR_PSVT
           and not dict(G.CONFIGS)[G.FINAL_ALERT]["af"] and not dict(G.CONFIGS)[G.FINAL_REPORT]["af"])
@@ -477,9 +575,6 @@ def main() -> int:
         else:
             wfdb.wrann(name, "atr", np.array([int(s * fs) for s in starts]), ["+"] * len(starts),
                        aux_note=labels, write_dir=str(d))
-    import torch
-    from munji_ai.eval import af_alarm_rate
-    from munji_ai.models.rhythm_net import build as build_rhythm
     with tempfile.TemporaryDirectory() as td:
         raw = Path(td)
         write(raw, "cudb", pick("cudb", [f"cu{k:02d}" for k in range(50, 99)]), VT_NEW, [0, 151, 241],
@@ -492,16 +587,16 @@ def main() -> int:
               beats_too=True)
         ck = raw / "rhythm_net.pt"
         torch.save({"state_dict": build_rhythm().state_dict(), "classes": ["NSR", "AF", "OTHER"]}, ck)
-        real = af_alarm_rate.window_scores
-        af_alarm_rate.window_scores = lambda model, signal, device, batch=256: np.zeros(
-            max(0, (len(signal) - 7500) // 3750 + 1), np.float32)
+        real = G.rhythm_probs                     # RhythmNet calls every window sinus: P(AF) 0, as before
+        G.rhythm_probs = lambda model, signal, device, batch=256: np.tile(
+            np.float32([1.0, 0.0, 0.0]), (max(0, (len(signal) - 7500) // 3750 + 1), 1))
         try:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 rc = G.main(["--raw", str(raw), "--sets", "cudb", "svdb", "nsrdb", "--workers", "1",
                              "--rhythm-ckpt", str(ck), "--rhythm-cv", str(raw / "none")])
         finally:
-            af_alarm_rate.window_scores = real
+            G.rhythm_probs = real
         text = out.getvalue()
         line = next((ln for ln in text.splitlines() if ln.split()[:1] == ["1"] and G.PRIMARY in ln), "")
         check("NSRDB's training patient is skipped (RhythmNet saw it), its validation patient read",
@@ -517,6 +612,10 @@ def main() -> int:
               text[-900:])
         check("verdict PASS on these records: the alert and the report", rc == 0 and "ALERT  ->  PASS" in text
               and "REPORT  ->  PASS" in text and f"the alert: '{G.FINAL_ALERT}'" in text, f"rc {rc}")
+        sec = text[text.find(f"CANDIDATE 2 '{G.NOT_SINUS}'"):]
+        check("candidate 2 through main: RhythmNet ran, it calls all sinus, so nothing more is caught: FAIL",
+              sec.startswith("CANDIDATE 2") and "the candidate alone: 0" in sec and "CATCH    1 of 1 with it, 1 now" in sec
+              and "CANDIDATE  ->  FAIL" in sec and "WARNING  RhythmNet did not run" not in text, sec[:600])
     print("\nALL CHECKS PASSED" if ok else "\nSOME CHECKS FAILED")
     return 0 if ok else 1
 

@@ -36,9 +36,17 @@ recording, so its onset could be judged. A recording that starts already
 fast cannot be labelled at all (its onset is never judged), so it tests
 nothing; it is counted apart.
 REPORTED  every other label row of fast_narrow_template, on the same
-          recordings (no RhythmNet here: rows with the AF check do not
-          block on AF); per informative recording the onset drop, the time
-          from the run's start to 150, and the labels.
+          recordings (rows with the AF check do not block on AF: RhythmNet's
+          AF call is not used here); per informative recording the onset
+          drop, the time from the run's start to 150, and the labels.
+CANDIDATE 2 (2 December 2026; fast_narrow_template's module docstring): the
+          row "label: RhythmNet not sinus", with RhythmNet run on every
+          recording (the final model: it never saw STDB or GUDB). Its bar,
+          fixed before the run: no label on any recording, informative or
+          not, since it has no onset check. Reported, it does not set the
+          exit code; not judged when RhythmNet did not run (no checkpoint,
+          or --no-rhythm). Beside each of its labels: RhythmNet's call in the
+          window it used.
 
 Run:
     python experiments/fast_narrow_exercise.py --download
@@ -70,7 +78,7 @@ NAN = float("nan")
 
 PRIMARY = G.SLOWER                              # set after the first run (row 7 failed it)
 FIRST = G.LORENZ_REACH
-ROWS = [n for n, _ in G.CONFIGS if n not in G.REPORTS]
+ROWS = [n for n, _ in G.CONFIGS if n not in G.REPORTS] + [G.RATE150]   # the candidate, reported
 STDB_URL = "https://physionet-open.s3.amazonaws.com/stdb/1.0.0/"
 STDB_IDS = [str(k) for k in range(300, 328)]
 GUDB_URLS = ("https://raw.githubusercontent.com/berndporr/ECG-GUDB/master/docs/experiment_data/",
@@ -194,17 +202,58 @@ def beats_near(rec, t: float) -> str:
     return ", ".join(f"{a} {b}" for a, b in sorted(zip(k, v), key=lambda kv: -kv[1])) or "none"
 
 
-def run_one(path: Path, kind: str, update: bool = False) -> dict:
+def rhythm_call(probs: np.ndarray, ends: np.ndarray, t: float) -> str:
+    """RhythmNet's call in the latest window that ended by t: 'OTHER 0.71
+    (NSR 0.20)', or '-' when no window had ended."""
+    k = int(np.searchsorted(ends, t, side="right")) - 1
+    if k < 0 or k >= len(probs):
+        return "-"
+    p = probs[k]
+    top = int(np.argmax(p))
+    return f"{C.RHYTHM_CLASSES[top]} {p[top]:.2f} (NSR {p[G.NSR_IDX]:.2f})"
+
+
+def run_one(path: Path, kind: str, update: bool = False, model=None, device="cpu") -> dict:
+    """One recording through every row. model: RhythmNet, for candidate 2's
+    call only (None: candidate 2 never labels, and rn_checked is False)."""
     rec = read_stdb(path) if kind == "stdb" else read_gudb(path)
-    r = G.process(rec, negative=False, step=G.POS_STEP, update=update)
+    rn = probs = None
+    if model is not None:
+        probs = G.rhythm_probs(model, rec.signal, device)
+        rn = G.sinus_block(probs)
+    r = G.process(rec, negative=False, step=G.POS_STEP, update=update, rn=rn)
     pr = profile(rec)
     labels = {n: [float(a) for a in r["alerts"][n]] for n in ROWS}
     near = {a: beats_near(rec, a) for n in ROWS for a in labels[n]} if kind == "stdb" else {}
+    calls = {a: rhythm_call(probs, rn[0], a) for a in labels[G.NOT_SINUS]} if rn is not None else {}
     return {"dataset": kind, "name": r["name"], "minutes": r["hours"] * 60.0, **pr, "labels": labels,
-            "near": near, "lz_at": r["lz_at"]}
+            "near": near, "lz_at": r["lz_at"], "rn_checked": rn is not None, "rn_calls": calls,
+            "rn_windows": int(len(rn[1])) if rn is not None else 0,
+            "rn_other": int(np.sum(rn[1])) if rn is not None else 0}
 
 
 # ------------------------------------------------------------------ report
+def candidate2(results: list) -> int:
+    """Candidate 2 against its bar, fixed before the run: no label on any
+    recording. 0 PASS, 2 FAIL, 1 not judged (RhythmNet did not run on every
+    recording). Printed; it never sets the exit code."""
+    print(f"\nCANDIDATE 2, '{G.NOT_SINUS}' (reported, does not set the exit code)")
+    if not results or not all(r.get("rn_checked") for r in results):
+        print("  not judged (RhythmNet did not run on every recording: needs its checkpoint, without --no-rhythm)")
+        return 1
+    n = sum(len(r["labels"][G.NOT_SINUS]) for r in results)
+    fast = sum(bool(r["peak"] >= G.FAST_BPM) for r in results)
+    win = sum(r["rn_windows"] for r in results)
+    other = sum(r["rn_other"] for r in results)
+    print(f"  RhythmNet: {other} of {win} windows not sinus (top class not NSR)")
+    for r in results:
+        for a, call in r["rn_calls"].items():
+            print(f"  label {r['dataset']} {r['name']} {T._mmss(a)}: RhythmNet {call}")
+    print(f"  {n} labels on {len(results)} recordings ({fast} reached 150 bpm)  ->  {'PASS' if n == 0 else 'FAIL'}"
+          " (none allowed)")
+    return 0 if n == 0 else 2
+
+
 def report(results: list) -> int:
     print("\nEXERCISE: fast narrow rhythm labels on sinus tachycardia (every label is false)")
     for ds in ("stdb", "gudb"):
@@ -240,6 +289,7 @@ def report(results: list) -> int:
     if inf:
         n1 = sum(len(r["labels"][FIRST]) for r in results)
         print(f"\nreported, '{FIRST}': {n1} labels  ->  {'PASS' if n1 == 0 else 'FAIL'} (none allowed)")
+    candidate2(results)
     print(f"\nEXERCISE, '{PRIMARY}'")
     if not inf:
         print("  PRIMARY not run (no informative recording: none reached 150 bpm with a judged onset)")
@@ -259,8 +309,19 @@ def main(argv=None) -> int:
     ap.add_argument("--download", action="store_true", help="fetch STDB and GUDB first (about 600 MB)")
     ap.add_argument("--template-update", action="store_true",
                     help="with the template update on (beat_match.TemplateUpdater), as the app would run it")
+    ap.add_argument("--rhythm-ckpt", type=Path, default=None,
+                    help="final RhythmNet, for candidate 2 (default: checkpoints/rhythm_final/rhythm_net.pt or "
+                         "checkpoints/rhythm_net.pt)")
+    ap.add_argument("--no-rhythm", action="store_true", help="do not run RhythmNet (candidate 2 is then not judged)")
+    ap.add_argument("--device", default="cpu")
     a = ap.parse_args(argv)
     t0 = time.time()
+    ck = None if a.no_rhythm else G.default_rhythm_ckpt(a.rhythm_ckpt)
+    model = None
+    if ck is not None:
+        import torch
+        model = G._load_rhythm(ck, torch.device(a.device))
+    print(f"RhythmNet: {ck if ck is not None else 'none (candidate 2 is not judged)'}")
     if a.download:
         if "stdb" in a.sets:
             print("STDB:", download_stdb(a.stdb), flush=True)
@@ -274,7 +335,7 @@ def main(argv=None) -> int:
     results = []
     for k, (p, kind) in enumerate(jobs, 1):
         try:
-            results.append(run_one(p, kind, a.template_update))
+            results.append(run_one(p, kind, a.template_update, model, a.device))
         except Exception as e:                                   # one bad file must not stop the run
             print(f"  skipped {kind} {p}: {type(e).__name__}: {e}")
         if k % 20 == 0 or k == len(jobs):

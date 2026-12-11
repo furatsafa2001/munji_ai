@@ -16,7 +16,9 @@ The two paths, on the same records, the same beat model output, the same reports
                candidate beat_check)
     the app    every beat window in time order into rules.beat_check.BeatTrack and DecisionLayer.on_beat_check,
                every rate window into DecisionLayer.on_rate as it comes (the beat window first when both end at
-               the same time), then BeatTrack.flush and DecisionLayer.flush at the end
+               the same time), then BeatTrack.flush and DecisionLayer.flush at the end; the decision layer with
+               the check on brady and pause only, as measured (brady_pause: the tachycardia check came later and has
+               its own replay, tachy_check_app.py)
     The beat model runs once per record, in the batches beat_check_eval.beat_model_beats uses.
 
 The data (fixed before running): no test split
@@ -159,8 +161,9 @@ def rule_alerts(n: int, p5, bm, covered, reps: dict) -> list:
     return out
 
 
-def app_alerts(x: np.ndarray, p5, windows: list, reps: dict) -> list:
-    """The app's path, every input as it comes: [(t, kind, delay_s)]."""
+def app_alerts(x: np.ndarray, p5, windows: list, reps: dict, cfg=None) -> list:
+    """The app's path, every input as it comes: [(t, kind, delay_s)]. cfg: the decision layer's DecisionConfig (None:
+    the app's own, as config has it)."""
     from munji_ai.decision.decision_layer import DecisionLayer
     from munji_ai.rules import rate_engine as R
     from munji_ai.rules.beat_check import BeatTrack
@@ -169,7 +172,7 @@ def app_alerts(x: np.ndarray, p5, windows: list, reps: dict) -> list:
     win, step, blen = int(C.RULES_WINDOW_SEC * FS), int(C.RULES_STRIDE_SEC * FS), C.window_samples("beat")
     ev = ([((s + blen) / FS, 0, ("beat", s, an, c)) for s, an, c in windows]
           + [((s + win) / FS, 1, ("rate", s)) for s in range(0, n - win + 1, step)])
-    dl, track, out = DecisionLayer(), BeatTrack(), []
+    dl, track, out = DecisionLayer(cfg), BeatTrack(), []
     for t, _, p in sorted(ev, key=lambda e: (e[0], e[1])):
         if p[0] == "beat":
             out += dl.on_beat_check(track.add_window(x[:p[1] + blen], p[1], p[2], p[3]))
@@ -179,6 +182,14 @@ def app_alerts(x: np.ndarray, p5, windows: list, reps: dict) -> list:
             out += dl.on_rate(t, reps[p[1]], usable=_gate_ok(p5, p[1], win), lead_off=False)
     out += dl.on_beat_check(track.flush(x)) + dl.flush()
     return [(a.t, a.kind, a.evidence.get("delay_s")) for a in out if a.severity != "info"]
+
+
+def brady_pause():
+    """The decision layer as beat_check_eval.py and beat_check_more.py measured the check: on brady and pause only
+    (the tachycardia check, config.BEAT_CHECK_TACHY, has its own replay: tachy_check_app.py)."""
+    from munji_ai.decision.decision_layer import DecisionConfig
+
+    return DecisionConfig(beat_check_tachy=False)
 
 
 def labelled(beats, n: int, skip) -> list:
@@ -236,7 +247,7 @@ def holter_job(args: tuple) -> tuple:
         reps = rate_reports(sig, skip)
         bm, covered = rule_beats(sig, windows)
         rule = rule_alerts(len(sig), p5, bm, covered, reps)
-        app = app_alerts(sig, p5, windows, reps)
+        app = app_alerts(sig, p5, windows, reps, brady_pause())
         ref = labelled(beats, len(sig), skip)
         out = {"hours": len(reps) * C.RULES_STRIDE_SEC / 3600.0, "errors": errors, "compare": compare(rule, app),
                "labelled": dict(Counter(f for _, f in ref)), "false": {}, "caught": {}}
@@ -279,7 +290,7 @@ def cinc_job(args: tuple) -> tuple:
         windows, errors = window_centres(x, p5, valid, BC.segmenter(beat_ckpt))
         reps = rate_reports(x, ~valid)
         bm, covered = rule_beats(x, windows)
-        cmp = compare(rule_alerts(len(x), p5, bm, covered, reps), app_alerts(x, p5, windows, reps))
+        cmp = compare(rule_alerts(len(x), p5, bm, covered, reps), app_alerts(x, p5, windows, reps, brady_pause()))
         return "cinc", path.stem, {"kind": kind, "true": bool(label), "errors": errors, "compare": cmp}, ""
     except Exception as e:                                       # report, do not stop the run
         return "cinc", path.stem, None, f"{type(e).__name__}: {e}"

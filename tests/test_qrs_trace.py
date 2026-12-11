@@ -81,8 +81,15 @@ def main() -> int:
     check("every event recorded is one of TRACE_EVENTS", seen <= set(Q.TRACE_EVENTS),
           f"{sorted(seen - set(Q.TRACE_EVENTS))}")
     check("... and the ones that can happen do (not the refractory or T-wave ones: find_peaks keeps candidates "
-          "231 ms apart, and the T-wave check is off)",
-          set(Q.TRACE_EVENTS) - seen <= {"refractory", "relearn: refractory", "T wave"},
+          "231 ms apart, and the T-wave check is off; nor a memory restart, with MEMORY_TRUST off: "
+          "tests/test_memory_trust.py; nor a beat carried or aged out, with no memory handed on: "
+          "tests/test_memory_carry.py; nor a P wave turned down, with no P wave given: tests/test_p_wave.py; nor "
+          "the fixes for the memory that goes on, both off: tests/test_carry_fix.py)",
+          set(Q.TRACE_EVENTS) - seen <= {"refractory", "relearn: refractory", "T wave", "memory: restarted",
+                                         "memory: carried", "memory: aged out",
+                                         "P wave", "search-back: P wave", "relearn: P wave",
+                                         "search-back: anchor", "search-back: shape", "relearn: shape",
+                                         "memory: not added, shape"},
           f"never seen: {sorted(set(Q.TRACE_EVENTS) - seen)}")
     check("the memory replayed from the trace gives the median the detector held, at every event", replayed == plain,
           f"{replayed} of {plain} windows")
@@ -118,27 +125,46 @@ def main() -> int:
     pos = np.arange(20) * 250
     sym = np.array(["N"] * 20, dtype=object)
     small = np.full(20, 0.3)
-    cause, ratio, _ = M.memory_cause([(5100, 4.0)], 4.0, 10, pos, small, sym, 0.5)
-    check("a memory of one peak with no label, 13x the beats: not labelled", cause == "not labelled"
-          and abs(ratio - 4.0 / 0.3) < 1e-9, f"{cause} {ratio}")
+    cause, ratio, then, _ = M.memory_cause([(5100, 4.0)], 4.0, 10, pos, small, sym, 0.5)
+    check("a memory of one peak with no label, 13x the beats: not labelled, and 13x the beats of its own time",
+          cause == "not labelled" and abs(ratio - 4.0 / 0.3) < 1e-9 and abs(then - 4.0 / 0.3) < 1e-9,
+          f"{cause} {ratio} {then}")
     sym_v = sym.copy()
     sym_v[2] = "V"
     sizes = small.copy()
     sizes[2] = 1.2
-    cause, _, labs = M.memory_cause([(500, 1.2)], 1.2, 10, pos, sizes, sym_v, 0.5)
+    cause, _, _, labs = M.memory_cause([(500, 1.2)], 1.2, 10, pos, sizes, sym_v, 0.5)
     check("a memory of one big V: other labels", cause == "other labels" and labs == ["V"], f"{cause} {labs}")
     sizes = small.copy()
     sizes[[1, 3]] = 1.0
-    cause, _, _ = M.memory_cause([(250, 1.0), (750, 1.0)], 1.0, 10, pos, sizes, sym, 0.5)
+    cause, _, _, _ = M.memory_cause([(250, 1.0), (750, 1.0)], 1.0, 10, pos, sizes, sym, 0.5)
     check("a memory of N beats over twice the window's usual size: big usual beats", cause == "big usual beats", cause)
     sizes = np.where(np.arange(20) < 10, 1.0, 0.3)
-    cause, _, _ = M.memory_cause([(250, 1.0), (500, 1.0)], 1.0, 16, pos, sizes, sym, 0.5)
-    check("1 mV beats then 0.3 mV, a memory of the first ones: beats got smaller", cause == "beats got smaller", cause)
+    cause, _, then, _ = M.memory_cause([(250, 1.0), (500, 1.0)], 1.0, 16, pos, sizes, sym, 0.5)
+    check("1 mV beats then 0.3 mV, a memory of the first ones: beats got smaller, the size of their own time",
+          cause == "beats got smaller" and abs(then - 1.0) < 1e-9, f"{cause} {then}")
     sizes = np.where(np.arange(20) % 2 == 0, 1.0, 0.3)
-    cause, _, _ = M.memory_cause([(0, 1.0), (500, 1.0)], 1.0, 11, pos, sizes, sym, 0.5)
+    cause, _, _, _ = M.memory_cause([(0, 1.0), (500, 1.0)], 1.0, 11, pos, sizes, sym, 0.5)
     check("every other beat at 0.3 of 1 mV: small among bigger", cause == "small among bigger", cause)
-    cause, _, _ = M.memory_cause([(5100, 4.0), (500, 0.3)], 2.15, 10, pos, small, sym, 0.5)
+    cause, _, _, _ = M.memory_cause([(5100, 4.0), (500, 0.3)], 2.15, 10, pos, small, sym, 0.5)
     check("half the memory with no label: not labelled (ties go to it)", cause == "not labelled", cause)
+
+    print("\nPicking the pictures\n")
+    check("the patient behind a record", M.patient_of("icentia_new/p08717_s00") == "p08717"
+          and M.patient_of("edb/e0103") == "e0103")
+    items = [(f"icentia_new/p0{k:04d}_s00", 0) for k in range(10)] + [("icentia_new/p00000_s10", 0)]
+    pick = M.spread(items, 3)
+    check("spread: one alert a patient, the first, last and middle patients",
+          [k for k, _ in pick] == ["icentia_new/p00000_s00", "icentia_new/p00004_s00", "icentia_new/p00009_s00"],
+          f"{pick}")
+    check("... never more than there are patients, nothing when asked for none",
+          len(M.spread(items[:2], 5)) == 2 and M.spread(items, 0) == [])
+    fake = {"icentia_new/p00001_s00": [{"main": "size rule", "memory_main": "other labels"},
+                                       {"main": "threshold", "memory_main": "other labels"}],
+            "icentia_new/p00002_s00": [{"main": "size rule", "memory_main": "not labelled"}]}
+    check("choose_pictures: alerts whose main reason is the size rule, by what the memory held",
+          M.choose_pictures(fake) == [("icentia_new/p00001_s00", 0), ("icentia_new/p00002_s00", 0)],
+          f"{M.choose_pictures(fake)}")
 
     print("\nWindows built so one line stops the beats\n")
     t = np.arange(0.5, 40, 60 / 70)
@@ -156,6 +182,9 @@ def main() -> int:
     check("... the memory: the artifact went in first and holds it (not labelled)",
           r["memory_main"] == "not labelled" and r["first_in_memory"] == "not labelled" and r["replay_ok"],
           f"{r['memory']}, first {r['first_in_memory']}")
+    check("... it alone, over twice the beats of its own time; the turned-down beats are N",
+          set(r["held_n"]) == {1} and min(r["then_by"]["not labelled"]) > 2 and r["turned_labels"] == {"N": 44},
+          f"held {sorted(set(r['held_n']))}, then {min(r['then_by'].get('not labelled', [0]))}, {r['turned_labels']}")
     x = ecg(40, t, np.where(np.arange(len(t)) % 2 == 0, 1.0, 0.3), np.random.default_rng(1))
     r = M.window_job(x, ann, "brady", ns)
     check("every other beat at 30% of the size: the size rule stops some, the levels stay high and the threshold "
@@ -168,6 +197,9 @@ def main() -> int:
     r = M.window_job(x, ann, "absence", ns)
     check("1 mV beats, then 0.3 mV from 20 s: the beats got smaller, a false asystole",
           r["memory_main"] == "beats got smaller" and r["finding"], f"{r['memory']}, {r['reasons']}")
+    check("... a full memory (8 beats) the size of the beats of its own time",
+          set(r["held_n"]) == {8} and max(r["then_by"]["beats got smaller"]) <= 2,
+          f"held {sorted(set(r['held_n']))}, then {r['then_by']}")
     sv = ["V"] + ["N"] * (len(ann) - 1)
     x = ecg(40, t, np.where(np.arange(len(t)) == 0, 2.5, 0.35), np.random.default_rng(5))
     r = M.window_job(x, ann, "absence", sv)
@@ -229,6 +261,13 @@ def main() -> int:
         check("the summary names each line, the what-if and the checks",
               any("size rule" in ln for ln in res.get("lines", [])) and any("What if" in ln for ln in res["lines"])
               and any(ln.startswith("Checks:") for ln in res["lines"]), "\n" + "\n".join(res.get("lines", [])))
+        hl = res.get("held_lines", [])
+        pics = res.get("pictures", [])
+        check("part 3 names the memory's size, the beats of its own time, the turned-down labels and the pictures",
+              all(any(k in ln for ln in hl) for k in ("beats in the memory then", "of their own time",
+                                                       "own labels", "Pictures:")), "\n" + "\n".join(hl))
+        check("... one picture page, written under --out only",
+              len(pics) == 1 and Path(pics[0]).exists() and Path(pics[0]).parent == out / M.PIC_DIR, f"{pics}")
         ml = res.get("memory_lines", [])
         check("the memory part names each cause, the first beats and its checks",
               all(any(k in ln for ln in ml) for k in ("not labelled beats", "other beat labels", "usual beats",

@@ -3,6 +3,7 @@ the size memory turns real beats down.
 
     python experiments/missed_beats_why.py
     python experiments/missed_beats_why.py --records 5        # a quick look
+    python experiments/missed_beats_why.py --trust            # the same windows with qrs_detect.MEMORY_TRUST on
 
 Why. alerts_left.py sorted the false brady and absence alerts the check leaves by beat size: "half size" (the
 beats the detector missed were under half the size of those it found), "floor" and "missed". That says how big
@@ -53,8 +54,27 @@ window: the first beat that went into the memory (its label, or "not labelled");
 8 labelled beats nearest each turned-down beat. Sizes are peak to valley over +/- 60 ms (rate_engine), as the
 detector reads them.
 
+Part 3, the memory at each turn-down (added 5 Dec 2026, after part 2 found the memory holding mostly beats that
+are not the patient's usual ones: Icentia11k's "Q", unclassifiable, 78%; not labelled 20%). For every labelled
+beat the size rule turned down:
+  - how many beats the memory held (it holds up to 8);
+  - m against the beats around the remembered ones when they went in (the median of the 8 labelled beats nearest
+    each, itself left out), for every kind of memory: over twice, the remembered beats were out of place among
+    the beats of their own time (a usual beat then would have been turned down too); under twice, the beats
+    around them were as big then (the signal itself was bigger then, or as noisy);
+  - the turned-down beat's own label.
+And pictures of up to 12 of the false alerts whose main reason is the size rule, by what the memory held (PICS),
+one patient each, spread over the patients: the ECG, the labels by kind, the detector's beats, the beats the
+size rule turned down, and the beats in the memory at the first turn-down.
+
+--trust: the same windows with the size memory that must earn its say (qrs_detect.MEMORY_TRUST on): how many of
+the false findings stay. A look at the windows the change was formed on, never its verdict
+(experiments/memory_trust_eval.py judges it on new patients). Written apart: missed_beats_why_trust.json and
+missed_beats_why_trust/.
+
 Reads checkpoints/beat_check/alerts_left/alerts_left.json and the same records (as alerts_left.py loads them);
-writes checkpoints/beat_check/missed_beats_why.json. No model and no gate: seconds to minutes.
+writes checkpoints/beat_check/missed_beats_why.json and the pictures in checkpoints/beat_check/missed_beats_why/.
+No model and no gate: seconds to minutes.
 """
 
 from __future__ import annotations
@@ -94,6 +114,13 @@ MEMORY_LEN = 8                                       # as qrs_detect.remember ke
 NEAREST = 8                                          # labelled beats around a turned-down beat: the memory's length
 USUAL = set("NLRB")                                  # the patient's own conducted beat: normal, bundle branch block
 MEMORY_CAUSES = ("not labelled", "other labels", "big usual beats", "beats got smaller", "small among bigger")
+HELD_BINS = ((1, 1), (2, 2), (3, 4), (5, 8))         # beats in the memory at a turn-down
+PICS = (("other labels", 6), ("not labelled", 3), ("big usual beats", 1), ("beats got smaller", 1),
+        ("small among bigger", 1))                   # pictures by what the memory held: up to 12 alerts
+PER_PAGE = 6
+PIC_DIR = "missed_beats_why"
+LABEL_COLOURS = {"N": "#009E73", "Q": "#0072B2", "V": "#CC79A7", "S": "#E69F00"}   # Okabe-Ito, colour-blind safe
+OTHER_COLOUR, TURNED_COLOUR = "#999999", "#D55E00"
 
 
 # ------------------------------------------------------------------ the reading of a trace (pure)
@@ -159,9 +186,13 @@ def memory_at(trace: list) -> tuple:
         ok = ok and (med is None) == (mem is None) and (med is None or abs(med - mem) <= 1e-9)
         if what in SIZE:
             at[i] = list(held)
-        if what in MEMORY_IN:
+        if what in MEMORY_IN or what == "memory: carried":
             held.append((int(r), float(size)))
             del held[:-MEMORY_LEN]
+        elif what == "memory: restarted":
+            held = [(int(r), float(size))]
+        elif what == "memory: aged out" and held:
+            held.pop(0)
     return at, ok
 
 
@@ -181,13 +212,17 @@ def nearest_sizes(pos: int, ann: np.ndarray, sizes: np.ndarray) -> np.ndarray:
 
 def memory_cause(held: list, m: float, j: int, ann: np.ndarray, sizes: np.ndarray, sym, frac: float) -> tuple:
     """Why the remembered size m turned down labelled beat j (an index into ann); held: the memory's beats,
-    [(R, size)]. Returns (cause, m over the median size of the NEAREST labelled beats to j or None, the
-    remembered beats' labels other than usual ones)."""
+    [(R, size)]. Returns (cause, m over the median size of the NEAREST labelled beats to j, m over the median size
+    of the labelled beats around the remembered ones, the remembered beats' labels other than usual ones); a ratio
+    is None where there is nothing to divide by."""
     near = nearest_sizes(int(ann[j]), ann, sizes)
     local = float(np.median(near)) if near.size else float(np.median(sizes))
     ratio = m / local if local > 0 else None
     if not held:                                     # only with a patch-on size, which the app does not pass
-        return "none", ratio, []
+        return "none", ratio, None, []
+    around = np.concatenate([nearest_sizes(r, ann, sizes) for r, _ in held])
+    then = float(np.median(around)) if around.size else local
+    then_ratio = m / then if then > 0 else None
     labs = [label_of(r, ann, sym) for r, _ in held]
     n_none = sum(s is None for s in labs)
     n_usual = sum(s in USUAL for s in labs)
@@ -196,16 +231,37 @@ def memory_cause(held: list, m: float, j: int, ann: np.ndarray, sizes: np.ndarra
     elif len(labs) - n_none - n_usual > n_usual:
         cause = "other labels"
     else:
-        around = np.concatenate([nearest_sizes(r, ann, sizes) for r, _ in held])
-        then = float(np.median(around)) if around.size else local
         cause = ("big usual beats" if frac * m > then else "beats got smaller" if frac * m > local
                  else "small among bigger")
-    return cause, ratio, [s for s in labs if s is not None and s not in USUAL]
+    return cause, ratio, then_ratio, [s for s in labs if s is not None and s not in USUAL]
 
 
 # ------------------------------------------------------------------ one window
 def has_alert_finding(rep, family: str) -> bool:
     return any(f.family == family and f.notify for f in rep.findings)
+
+
+def window_detail(x: np.ndarray, ann: np.ndarray, sym) -> dict:
+    """The detector on one window with its trace on, the line behind each missed labelled beat, and for each the
+    size rule turned down: (index into ann, the memory's beats, the remembered size, then memory_cause's four)."""
+    from munji_ai.rules import qrs_detect as Q
+    from munji_ai.rules import rate_engine as R
+
+    trace = []
+    peaks, _ = Q.detect_qrs(x, FS, min_amp_mv=C.QRS_MIN_AMP_MV, count_rejected=True, trace=trace)
+    by = candidate_events(trace)
+    lost = np.flatnonzero(~W.near(ann, peaks))
+    reasons = [attribute(int(ann[j]), trace, by) for j in lost]
+    sizes = R.qrs_amplitudes_mv(x, ann, FS) if ann.size else np.zeros(0)
+    at, replay_ok = memory_at(trace)
+    turned = []
+    for j, why in zip(lost, reasons):
+        if why == "size rule":
+            i = next(k for k in nearest(int(ann[j]), by) if trace[k][2] in SIZE)
+            turned.append((int(j), at[i], trace[i][4])
+                          + memory_cause(at[i], trace[i][4], int(j), ann, sizes, sym, Q.AMP_RECOVER_FRACTION))
+    return {"trace": trace, "peaks": peaks, "lost": lost, "reasons": reasons, "turned": turned,
+            "replay_ok": bool(replay_ok)}
 
 
 def window_job(x: np.ndarray, ann: np.ndarray, family: str, sym=None) -> dict:
@@ -216,28 +272,19 @@ def window_job(x: np.ndarray, ann: np.ndarray, family: str, sym=None) -> dict:
 
     x, ann = np.asarray(x, float), np.asarray(ann, np.int64)
     sym = np.asarray(["?"] * ann.size if sym is None else sym, dtype=object)
-    trace = []
-    peaks, _ = Q.detect_qrs(x, FS, min_amp_mv=C.QRS_MIN_AMP_MV, count_rejected=True, trace=trace)
+    d = window_detail(x, ann, sym)
+    trace, peaks, lost, reasons, turned = d["trace"], d["peaks"], d["lost"], d["reasons"], d["turned"]
+    replay_ok = d["replay_ok"]
     same = bool(np.array_equal(peaks, R.detect_beats(x, FS)[0]))
-    by = candidate_events(trace)
-    lost = np.flatnonzero(~W.near(ann, peaks))
     missed = ann[lost]
-    reasons = [attribute(int(b), trace, by) for b in missed]
     amps = R.qrs_amplitudes_mv(x, missed, FS) if missed.size else np.zeros(0)
-
-    sizes = R.qrs_amplitudes_mv(x, ann, FS) if ann.size else np.zeros(0)
-    at, replay_ok = memory_at(trace)
-    frac = Q.AMP_RECOVER_FRACTION
-    causes, ratios, other = [], [], Counter()
-    for j, b, why in zip(lost, missed, reasons):
-        if why != "size rule":
-            continue
-        i = next(k for k in nearest(int(b), by) if trace[k][2] in SIZE)
-        cause, ratio, labs = memory_cause(at[i], trace[i][4], int(j), ann, sizes, sym, frac)
-        causes.append(cause)
-        other.update(labs)
-        if ratio is not None:
-            ratios.append(round(float(ratio), 3))
+    causes = [t[3] for t in turned]
+    other = Counter(s for t in turned for s in t[6])
+    ratios = [round(float(t[4]), 3) for t in turned if t[4] is not None]
+    then_by = {}
+    for t in turned:
+        if t[5] is not None:
+            then_by.setdefault(t[3], []).append(round(float(t[5]), 3))
     first = next((e for e in trace if e[2] == "memory: first"), None)
     first_in = "none" if first is None else (label_of(int(first[1]), ann, sym) or "not labelled")
 
@@ -255,7 +302,9 @@ def window_job(x: np.ndarray, ann: np.ndarray, family: str, sym=None) -> dict:
             "finding": base, "finding_size_rule_off": off,
             "memory": dict(Counter(causes)), "memory_main": main_of(causes, MEMORY_CAUSES + ("none",)),
             "ratios": ratios,
-            "other_labels": dict(other), "first_in_memory": first_in, "replay_ok": bool(replay_ok)}
+            "other_labels": dict(other), "first_in_memory": first_in, "replay_ok": bool(replay_ok),
+            "held_n": [len(t[1]) for t in turned], "then_by": then_by,
+            "turned_labels": dict(Counter(str(sym[t[0]]) for t in turned))}
 
 
 # ------------------------------------------------------------------ one record
@@ -283,9 +332,16 @@ def labels_with_symbols(ds: str, name: str, raw: Path, n_out: int) -> tuple:
     return np.zeros(0, np.int64), np.zeros(0, dtype=object)
 
 
+def set_trust(on: bool) -> None:
+    from munji_ai.rules import qrs_detect as Q
+
+    Q.MEMORY_TRUST = bool(on)
+
+
 def record_job(args: tuple) -> tuple:
-    """Every false alert of one record."""
-    key, ds, name, raw, items = args
+    """Every false alert of one record; a sixth item, true, runs it with qrs_detect.MEMORY_TRUST on."""
+    key, ds, name, raw, items = args[:5]
+    set_trust(len(args) > 5 and args[5])
     try:
         sig, beats, _ = W.load(name, raw, ds)
         beats = np.sort(np.asarray(beats, np.int64))
@@ -298,12 +354,14 @@ def record_job(args: tuple) -> tuple:
             sel = (beats >= s) & (beats < s + WIN)
             ann = beats[sel] - s
             r = window_job(x, ann, it["family"], sym[sel] if symbols_ok else None)
-            r.update(t=float(it["t"]), labels_as_left=[int(v) for v in ann] == [int(v) for v in it["labels"]],
-                     symbols_ok=symbols_ok)
+            r.update(t=float(it["t"]), start=s, symbols_ok=symbols_ok,
+                     labels_as_left=[int(v) for v in ann] == [int(v) for v in it["labels"]])
             out.append(r)
         return key, out, ""
     except Exception as e:                                   # report, do not stop the run
         return key, None, f"{type(e).__name__}: {e}"
+    finally:
+        set_trust(False)
 
 
 def run_jobs(jobs: list, workers: int, per: dict, notes: list, t0: float) -> None:
@@ -414,6 +472,157 @@ def memory_summary(per: dict) -> list:
     return lines
 
 
+def held_summary(per: dict) -> list:
+    """Part 3: the memory at each turn-down."""
+    from munji_ai.rules import qrs_detect as Q
+
+    alerts = [a for rs in per.values() for a in rs]
+    held = [h for a in alerts for h in a["held_n"]]
+    if not held:
+        return ["no labelled beat turned down by the size rule"]
+    twice = 1.0 / Q.AMP_RECOVER_FRACTION
+
+    def pct(k: int, n: int) -> str:
+        return f"{k} ({100 * k / n:.0f}%)" if n else "0"
+
+    bins = [(f"{lo}" if lo == hi else f"{lo} to {hi}", sum(lo <= h <= hi for h in held)) for lo, hi in HELD_BINS]
+    lines = [f"{len(held)} turn-downs by the size rule; beats in the memory then: "
+             + "; ".join(f"{b} {pct(k, len(held))}" for b, k in bins)]
+    by = {}
+    for a in alerts:
+        for k, v in a["then_by"].items():
+            by.setdefault(k, []).extend(v)
+    allv = [v for vs in by.values() for v in vs]
+    if allv:
+        q = np.percentile(allv, [10, 50, 90])
+        over = sum(v > twice for v in allv)
+        lines += [f"The remembered size against the labelled beats around the remembered ones when they went in: "
+                  f"{q[1]:.1f}x their median (10% of the turn-downs {q[0]:.1f}x or less, 90% {q[2]:.1f}x or less)",
+                  f"  over twice, out of place among the beats of their own time: {pct(over, len(allv))}; twice or "
+                  f"under, the beats around them as big then: {pct(len(allv) - over, len(allv))}",
+                  "  by what the memory held: "
+                  + "; ".join(f"{k} {np.median(by[k]):.1f}x, over twice "
+                              f"{pct(sum(v > twice for v in by[k]), len(by[k]))}"
+                              for k in MEMORY_CAUSES + ("none",) if by.get(k))]
+    labs = Counter()
+    for a in alerts:
+        labs.update(a["turned_labels"])
+    lines.append("The turned-down beats' own labels: "
+                 + "; ".join(f"{k} {pct(v, sum(labs.values()))}" for k, v in labs.most_common()))
+    return lines
+
+
+# ------------------------------------------------------------------ the pictures
+def patient_of(key: str) -> str:
+    """The patient behind a record key: icentia_new/p08717_s00 is p08717; other records are their own."""
+    tag, name = key.split("/", 1)
+    return name.split("_s")[0] if tag.startswith("icentia") else name
+
+
+def spread(items: list, n: int) -> list:
+    """Up to n of [(key, index)], each from a different patient, spread evenly over the patients in sorted order."""
+    by = {}
+    for it in items:
+        by.setdefault(patient_of(it[0]), []).append(it)
+    pats = sorted(by)
+    if not pats or n <= 0:
+        return []
+    pick = sorted({int(round(v)) for v in np.linspace(0, len(pats) - 1, min(n, len(pats)))})
+    return [by[pats[p]][0] for p in pick]
+
+
+def choose_pictures(per: dict) -> list:
+    """[(key, index)] of the false alerts to draw: those whose main reason is the size rule, PICS of each kind."""
+    out = []
+    for cause, n in PICS:
+        out += spread([(k, i) for k, rs in sorted(per.items()) for i, a in enumerate(rs)
+                       if a["main"] == "size rule" and a["memory_main"] == cause], n)
+    return out
+
+
+def draw_strip(ax, x: np.ndarray, ann: np.ndarray, sym, d: dict, head: str, cause: str) -> None:
+    """One window: the ECG; the labels under it by kind; over it the detector's beats and the beats the size rule
+    turned down; the memory's beats at the first turn-down circled at their peak. cause: what was behind most of the
+    window's turn-downs (part 2)."""
+    tt = np.arange(len(x)) / FS
+    top, bot = float(np.max(x)), float(np.min(x))
+    h = max(top - bot, 0.2)
+    ax.plot(tt, x, lw=0.6, color="0.25")
+    for k in [*LABEL_COLOURS, None]:
+        m = np.isin(sym, list(LABEL_COLOURS), invert=True) if k is None else sym == k
+        if np.any(m):
+            ax.vlines(ann[m] / FS, bot - 0.14 * h, bot - 0.04 * h, color=LABEL_COLOURS.get(k, OTHER_COLOUR), lw=1.4)
+    ax.vlines(np.asarray(d["peaks"]) / FS, top + 0.04 * h, top + 0.14 * h, color="black", lw=1.2)
+    turned = d["turned"]
+    if turned:
+        ax.vlines(ann[[t[0] for t in turned]] / FS, top + 0.18 * h, top + 0.28 * h, color=TURNED_COLOUR, lw=1.4)
+        _, held, m, _, ratio = turned[0][:5]
+        half = int(C.QRS_AMP_HALF_MS / 1000 * FS)
+        rs = np.asarray([r for r, _ in held], np.int64)
+        if rs.size:
+            segs = [x[max(0, r - half):r + half + 1] for r in rs]
+            ys = [float(g[np.argmax(np.abs(g - np.median(x)))]) for g in segs]
+            ax.plot(rs / FS, ys, ls="none", marker="o", mfc="none", mec="black", ms=7, mew=1.2)
+        note = (f"behind most turn-downs: {cause}; at the first, the memory held {len(held)} "
+                f"beat{'' if len(held) == 1 else 's'}, {m:.2f} mV"
+                + (f", {ratio:.1f}x the 8 labels nearest" if ratio else ""))
+    else:
+        note = "no beat turned down by the size rule"
+    ax.set_title(f"{head}; {note}", fontsize=8, loc="left")
+    ax.set_xlim(0, len(x) / FS)
+    ax.set_ylim(bot - 0.18 * h, top + 0.32 * h)
+    ax.set_ylabel("mV", fontsize=8)
+    ax.tick_params(labelsize=8)
+
+
+def pictures(per: dict, jobs: dict, out: Path) -> list:
+    """The strips of choose_pictures, PER_PAGE to a file; jobs: record_job's arguments by record key."""
+    chosen = choose_pictures(per)
+    if not chosen:
+        return []
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    handles = ([Line2D([], [], color=c, lw=2) for c in [*LABEL_COLOURS.values(), OTHER_COLOUR, "black",
+                                                         TURNED_COLOUR]]
+               + [Line2D([], [], ls="none", marker="o", mfc="none", mec="black", ms=7, mew=1.2)])
+    names = ([f"label {k}" for k in LABEL_COLOURS] + ["other label", "the detector's beats",
+                                                      "turned down by the size rule",
+                                                      "in the memory at the first turn-down"])
+    out.mkdir(parents=True, exist_ok=True)
+    files, cache = [], {}
+    for page in range(0, len(chosen), PER_PAGE):
+        part = chosen[page:page + PER_PAGE]
+        fig, axes = plt.subplots(len(part), 1, figsize=(12, 2.3 * len(part) + 0.5), squeeze=False)
+        for ax, (key, i) in zip(axes[:, 0], part):
+            a = per[key][i]
+            _, ds, name, raw = jobs[key][:4]
+            if key not in cache:
+                sig, beats, _ = W.load(name, raw, ds)
+                beats = np.sort(np.asarray(beats, np.int64))
+                pos, sym = labels_with_symbols(ds, name, raw, len(sig))
+                cache[key] = (sig, beats, sym if np.array_equal(pos, beats) else None)
+            sig, beats, sym = cache[key]
+            s = int(a["start"])
+            x = np.asarray(sig[s:s + WIN], float)
+            sel = (beats >= s) & (beats < s + WIN)
+            ann = beats[sel] - s
+            sy = np.asarray(sym[sel] if sym is not None else ["?"] * ann.size, dtype=object)
+            draw_strip(ax, x, ann, sy, window_detail(x, ann, sy), f"{key} at {a['t']:.0f} s, {a['family']}",
+                       a["memory_main"])
+        axes[-1, 0].set_xlabel("s (the 40 s window ending at the alert)", fontsize=8)
+        fig.legend(handles, names, loc="upper center", ncol=4, frameon=False, fontsize=8)
+        fig.tight_layout(rect=(0, 0, 1, 1 - 0.55 / (2.3 * len(part) + 0.5)))
+        f = out / f"memory_{page // PER_PAGE + 1}.png"
+        fig.savefig(f, dpi=110)
+        plt.close(fig)
+        files.append(str(f))
+    return files
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--left", type=Path, default=LEFT, help="alerts_left.py's results")
@@ -422,6 +631,7 @@ def main(argv=None) -> int:
     ap.add_argument("--records", type=int, default=-1, help="only the first N records (-1: all)")
     ap.add_argument("--workers", type=int, default=max(1, min(4, (os.cpu_count() or 2) - 1)))
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--trust", action="store_true", help="qrs_detect.MEMORY_TRUST on (a look, not the verdict)")
     a = ap.parse_args(argv)
 
     if not a.left.exists():
@@ -435,7 +645,7 @@ def main(argv=None) -> int:
     for key, r in recs.items():
         tag, name = key.split("/", 1)
         ds = "icentia11k" if tag == "icentia_new" else tag
-        jobs.append((key, ds, name, a.extra if tag == "icentia_new" else a.raw, r["left"]))
+        jobs.append((key, ds, name, a.extra if tag == "icentia_new" else a.raw, r["left"], a.trust))
     if a.workers > 1:
         os.environ.setdefault("OMP_NUM_THREADS", "1")
     print(f"  {sum(len(j[4]) for j in jobs)} false alerts in {len(jobs)} records; {a.workers} workers", flush=True)
@@ -447,13 +657,35 @@ def main(argv=None) -> int:
     if notes:
         lines.append("records not run: " + "; ".join(notes[:10]) + (" ..." if len(notes) > 10 else ""))
     mlines = memory_summary(per) if per else []
+    hlines = held_summary(per) if per else []
+    files = []
+    pic_dir, out_file = (PIC_DIR + "_trust", OUT_FILE.replace(".json", "_trust.json")) if a.trust else (PIC_DIR,
+                                                                                                         OUT_FILE)
+    if per:
+        set_trust(a.trust)
+        try:
+            files = pictures(per, {j[0]: j for j in jobs}, a.out / pic_dir)
+            hlines.append(f"Pictures: {len(files)} file(s) in {a.out / pic_dir}" if files else "Pictures: none to draw")
+        except Exception as e:                               # the numbers stand without them
+            hlines.append(f"Pictures not drawn: {type(e).__name__}: {e}")
+        finally:
+            set_trust(False)
+    if a.trust:
+        alerts = [z for rs in per.values() for z in rs]
+        fam = Counter(z["family"] for z in alerts)
+        stay = Counter(z["family"] for z in alerts if z["finding"])
+        lines.insert(0, f"WITH qrs_detect.MEMORY_TRUST ON (a look at the windows the change was formed on): the "
+                        f"finding stays in {sum(stay.values())} of {len(alerts)} false alerts ("
+                        + ", ".join(f"{f} {stay.get(f, 0)} of {n}" for f, n in sorted(fam.items())) + ")")
     print("\nWHICH LINE LOSES THE BEATS BEHIND THE FALSE ALERTS LEFT\n" + "\n".join(lines))
     print("\nWHY THE REMEMBERED SIZE TURNS REAL BEATS DOWN\n" + "\n".join(mlines))
+    print("\nTHE MEMORY AT EACH TURN-DOWN\n" + "\n".join(hlines))
     a.out.mkdir(parents=True, exist_ok=True)
-    (a.out / OUT_FILE).write_text(json.dumps({"lines": lines, "memory_lines": mlines, "left": str(a.left),
+    (a.out / out_file).write_text(json.dumps({"lines": lines, "memory_lines": mlines, "held_lines": hlines,
+                                              "pictures": files, "left": str(a.left), "trust": a.trust,
                                               "records": per, "notes": notes, "sizes": sizes},
                                              indent=1, default=float))
-    print(f"\n{time.time() - t0:.0f} s; results in {a.out / OUT_FILE}")
+    print(f"\n{time.time() - t0:.0f} s; results in {a.out / out_file}")
     return 0
 
 

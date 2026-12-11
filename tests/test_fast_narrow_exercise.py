@@ -136,7 +136,37 @@ def main() -> int:
               and len(r_slow["labels"][E.G.DOCTOR]) >= 1, str(r_slow["labels"]))
         r_fs = E.run_one(write_gudb(root, 6, "jogging", FAST_START, seed=5), "gudb")
         check("a recording that starts fast: not informative, no label", not r_fs["informative"]
-              and not any(r_fs["labels"].values()), str(r_fs))
+              and not any(v for k, v in r_fs["labels"].items() if k != E.G.RATE150), str(r_fs))
+        check("the candidate rate notification (150 or more held 30 s) fires on that jog at 164: its cost",
+              len(r_fs["labels"][E.G.RATE150]) >= 1, str(r_fs["labels"][E.G.RATE150]))
+
+        win_n, stride_n = E.C.window_samples("rhythm"), E.C.stride_samples("rhythm")
+
+        def fixed(cls):
+            """RhythmNet stand-in: every window called cls."""
+            def f(model, signal, device, batch=256):
+                p = np.zeros((max(0, (len(signal) - win_n) // stride_n + 1), 3), np.float32)
+                p[:, E.C.RHYTHM_CLASSES.index(cls)] = 1.0
+                return p
+            return f
+        real = E.G.rhythm_probs
+        try:
+            E.G.rhythm_probs = fixed("OTHER")
+            r_jog_o = E.run_one(write_gudb(root / "rn", 8, "jogging", JOG, seed=3), "gudb", model=object())
+            E.G.rhythm_probs = fixed("NSR")
+            r_jog_n = E.run_one(write_gudb(root / "rn", 9, "jogging", JOG, seed=3), "gudb", model=object())
+        finally:
+            E.G.rhythm_probs = real
+        check("candidate 2 on a jog to 165: silent while RhythmNet calls it sinus; labelled, with RhythmNet's call"
+              " beside it, if it did not", r_jog_n["rn_checked"] and not r_jog_n["labels"][E.G.NOT_SINUS]
+              and len(r_jog_o["labels"][E.G.NOT_SINUS]) >= 1
+              and all(v.startswith("OTHER 1.00") for v in r_jog_o["rn_calls"].values())
+              and r_jog_o["rn_other"] == r_jog_o["rn_windows"] > 0 and r_jog_n["rn_other"] == 0,
+              f"{r_jog_o['labels'][E.G.NOT_SINUS]} {r_jog_o['rn_calls']}")
+        with contextlib.redirect_stdout(io.StringIO()) as out2:
+            c2 = (E.candidate2([r_jog_o, r_jog_n]), E.candidate2([r_jog_n]), E.candidate2([r_jog_n, r_slow]))
+        check("candidate 2's exercise bar: a label FAILs, none PASSes; not judged without RhythmNet on every recording",
+              c2 == (2, 0, 1) and "label gudb s08_jogging" in out2.getvalue(), str(c2))
 
         with contextlib.redirect_stdout(io.StringIO()) as out:
             code_fail = E.report([r_jump, r_slow, r_fs])
@@ -151,12 +181,13 @@ def main() -> int:
         (root / "stdb").mkdir()
         write_stdb(root / "stdb", "391", SLOW, seed=6)
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = E.main(["--stdb", str(root / "stdb"), "--gudb", str(root)])
+            code = E.main(["--stdb", str(root / "stdb"), "--gudb", str(root), "--no-rhythm"])
         text = out.getvalue()
-        check("end to end: both sets read, the jump fails the verdict", code == 2 and "stdb: 1 recordings" in text
-              and "gudb: 4 recordings" in text, text[-600:])
+        check("end to end: both sets read, the jump fails the verdict; without RhythmNet candidate 2 is not judged",
+              code == 2 and "stdb: 1 recordings" in text and "gudb: 4 recordings" in text
+              and "RhythmNet: none" in text and "CANDIDATE 2" in text and "not judged" in text, text[-600:])
         with contextlib.redirect_stdout(io.StringIO()):
-            code = E.main(["--stdb", str(root / "none"), "--gudb", str(root / "none")])
+            code = E.main(["--stdb", str(root / "none"), "--gudb", str(root / "none"), "--no-rhythm"])
         check("no recordings: says so, not run", code == 1)
 
     print("\nALL CHECKS PASSED" if ok else "\nSOME CHECKS FAILED")

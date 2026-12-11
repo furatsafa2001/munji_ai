@@ -62,6 +62,15 @@ Each finding carries a basis:
                asystole. Counted when the leads are reported on; when lead
                status is unknown (public recordings), the gate decides.
 
+A second search for missed beats (rules/gap_search.py, gap_search.GAP_SEARCH)
+------------------------------------------------------------------------------
+With the switch on (off until its evaluation passes and the team approves),
+a window whose findings hold a pause or a sustained or profound bradycardia
+is searched again for the patient's own beat inside its long intervals, as
+loop recorders confirm a pause before they keep it. It can only take such a
+finding away or lower profound to sustained; report.gap_search says what it
+did. Off, nothing changes.
+
 What it does not do
 -------------------
 It does not diagnose. Sinus bradycardia and complete heart block can produce
@@ -75,7 +84,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..config import (ABSENCE_MAX_PTP_MV, ASYSTOLE_CRITICAL_SEC, FAST_NARROW_BPM,
-                      FAST_NARROW_LABEL, HR_BRADY, HR_TACHY, NARROW_QRS_MS,
+                      FAST_NARROW_LABEL, GAP_TRIM_AFTER_SEC, GAP_TRIM_BEFORE_SEC,
+                      HR_BRADY, HR_TACHY, NARROW_QRS_MS,
                       NOTIFY_BRADY_EMERGENT_BPM, NOTIFY_BRADY_URGENT_BPM,
                       NOTIFY_SUSTAIN_SEC, NOTIFY_TACHY_URGENT_BPM,
                       PAUSE_WARNING_SEC, QRS_AMP_HALF_MS, QRS_MIN_AMP_MV,
@@ -83,6 +93,7 @@ from ..config import (ABSENCE_MAX_PTP_MV, ASYSTOLE_CRITICAL_SEC, FAST_NARROW_BPM
                       RATE_RUN_TRIM, RULES_STRIDE_SEC, RULES_WINDOW_SEC,
                       TARGET_FS)
 from ..features.sqi import MIN_DYNAMIC_RANGE
+from . import qrs_detect
 from .qrs_detect import detect_qrs
 
 # Ordered, so max() means "the most urgent".
@@ -158,8 +169,14 @@ class RateReport:
     n_rejected: int = 0                     # detector peaks below the EC13 floor
     longest_gap_sec: float = float("nan")     # longest quiet gap
     unreadable_gap_sec: float = 0.0          # longest gap with activity inside
+    gap_at: tuple = ()                       # where the longest quiet gap is: (beat before, beat after), samples
     flat: bool = False
     findings: list = field(default_factory=list)
+    carry: list | None = None                # the size memory for the next window (qrs_detect.MEMORY_CARRY)
+    peaks: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int64), compare=False,
+                              repr=False)    # the beats found, samples from the window's start
+    gap_search: object = field(default=None, compare=False,
+                               repr=False)   # what the second search did (gap_search.GapSearch); None: none ran
 
     @property
     def severity(self) -> str:
@@ -308,6 +325,31 @@ def rate_findings(rr_sec: np.ndarray) -> tuple[list, dict]:
 
 # ----------------------------------------------------------------- measure
 
+def long_gaps(x: np.ndarray, peaks, fs: int) -> list:
+    """[(start, end, quiet, beat_before, beat_after)] for every gap between the beats longer than PAUSE_WARNING_SEC,
+    the window's edges counting, in order: its ends (samples: a beat, or the window's first or last sample), whether it
+    is quiet, and whether each end is a beat.
+
+    Only a QUIET gap is a pause: one with ABSENCE_MAX_PTP_MV or more inside it (after trimming GAP_TRIM_AFTER_SEC
+    after the beat before, for its T wave, and GAP_TRIM_BEFORE_SEC before the beat after, for its P wave; nothing at a
+    window's edge) holds a beat the detector missed or artifact, and is unreadable. analyse and the second search
+    (rules/gap_search.py) both read a gap by this one rule.
+    """
+    edges = np.concatenate([[0], np.asarray(peaks, np.int64), [len(x) - 1]])
+    after, before = int(GAP_TRIM_AFTER_SEC * fs), int(GAP_TRIM_BEFORE_SEC * fs)
+    out = []
+    for i in range(len(edges) - 1):
+        g = (edges[i + 1] - edges[i]) / fs
+        if g <= PAUSE_WARNING_SEC:
+            continue
+        a = edges[i] + (after if i > 0 else 0)
+        b = edges[i + 1] - (before if i + 1 < len(edges) - 1 else 0)
+        inner = x[a:b] if b > a else x[edges[i]:edges[i + 1]]
+        quiet = not (inner.size and float(np.ptp(inner)) >= ABSENCE_MAX_PTP_MV)
+        out.append((int(edges[i]), int(edges[i + 1]), quiet, i > 0, i + 1 < len(edges) - 1))
+    return out
+
+
 def qrs_amplitudes_mv(x: np.ndarray, peaks: np.ndarray, fs: int) -> np.ndarray:
     """Peak-to-valley amplitude around each detected peak (EC13 definition).
 
@@ -371,29 +413,51 @@ def _median_width(x: np.ndarray, peaks: np.ndarray, fs: int) -> float:
     return float(np.median(w)) if w.size else float("nan")
 
 
-def detect_beats(x: np.ndarray, fs: int, ref_amp_mv: float | None = None) -> tuple[np.ndarray, int]:
+def detect_beats(x: np.ndarray, fs: int, ref_amp_mv: float | None = None, carry: list | None = None,
+                 carry_at: int | None = None, carry_out: list | None = None,
+                 p_wave=None, template=None) -> tuple[np.ndarray, int]:
     """R peaks that pass the EC13 amplitude floor, and how many did not.
 
     ref_amp_mv: the patient's QRS size from the patch-on template
     (template_pairs.patient_qrs_mv), or None before there is one.
+    carry, carry_at, carry_out: the size memory going on between windows
+    (qrs_detect.detect_qrs).
+    p_wave: the patient's P wave from patch-on (rules/p_wave.py), for
+    qrs_detect.P_WAVE_CHECK; None before there is one.
+    template: the patient's QRS template from patch-on (beat_match.Template),
+    for qrs_detect.SHAPE_CHECK; None before there is one.
 
     Peaks come from the Pan-Tompkins++ decision rules (qrs_detect) with the
     floor applied inside them, not the single-threshold variant in
     features.sqi, which loses every beat in a window that contains one burst
     of large artifact.
     """
-    return detect_qrs(x, fs, min_amp_mv=QRS_MIN_AMP_MV, count_rejected=True, ref_amp_mv=ref_amp_mv)
+    return detect_qrs(x, fs, min_amp_mv=QRS_MIN_AMP_MV, count_rejected=True, ref_amp_mv=ref_amp_mv,
+                      carry=carry, carry_at=carry_at, carry_out=carry_out, p_wave=p_wave, template=template)
 
 
-def analyse(x: np.ndarray, fs: int = TARGET_FS, ref_amp_mv: float | None = None) -> RateReport:
+def analyse(x: np.ndarray, fs: int = TARGET_FS, ref_amp_mv: float | None = None, carry: list | None = None,
+            carry_at: int | None = None, p_wave=None, template=None) -> RateReport:
     """Measure one window (model path, millivolts) and return its findings.
 
     ref_amp_mv: the patient's QRS size from the patch-on template, once the
     app has one (template_pairs.patient_qrs_mv); None before.
+    carry: the size memory the window before handed on (its report's carry;
+    [] for the first window), or None for none (qrs_detect.MEMORY_CARRY off).
+    With it, the report's carry is the memory for the window starting
+    carry_at samples into this one (default: the app's stride).
+    p_wave: the patient's P wave from patch-on (rules/p_wave.py), used with
+    qrs_detect.P_WAVE_CHECK on; None before there is one.
+    template: the patient's QRS template from patch-on (beat_match.Template),
+    used with qrs_detect.SHAPE_CHECK on; None before there is one.
+    With gap_search.GAP_SEARCH on, the second search for missed beats then
+    runs on the window (rules/gap_search.py), with the template and the P wave.
     """
     x = np.asarray(x, dtype=np.float64)
     rep = RateReport()
     dur = len(x) / fs
+    if carry is not None and carry_at is None:
+        carry_at = int(RULES_STRIDE_SEC * fs)
 
     # Digitally flat: below one step of the converter. A real asystole drifts
     # and carries sensor noise; a constant stream points at the equipment,
@@ -402,37 +466,43 @@ def analyse(x: np.ndarray, fs: int = TARGET_FS, ref_amp_mv: float | None = None)
     if np.ptp(x) < MIN_DYNAMIC_RANGE or np.std(x) < MIN_DYNAMIC_RANGE:
         rep.flat = True
         rep.longest_gap_sec = dur
+        if carry is not None:
+            rep.carry = qrs_detect.carry_on(carry, carry_at, fs)
         f = classify_gap(dur)
         if f:
             f.detail = "flat trace; check the patch and the device"
             rep.findings.append(f)
         return rep
 
-    peaks, rep.n_rejected = detect_beats(x, fs, ref_amp_mv)
+    more = {} if p_wave is None else {"p_wave": p_wave}    # only when given: the stand-ins take neither
+    if template is not None:
+        more["template"] = template
+    if carry is None:                    # the call as before, so the experiments' stand-in detectors still fit it
+        peaks, rep.n_rejected = detect_beats(x, fs, ref_amp_mv, **more)
+    else:
+        rep.carry = []
+        peaks, rep.n_rejected = detect_beats(x, fs, ref_amp_mv, carry=carry, carry_at=carry_at,
+                                             carry_out=rep.carry, **more)
     rep.n_beats = len(peaks)
+    rep.peaks = np.asarray(peaks, np.int64)
 
     # Gaps include the window edges: a pause that started before the window
     # is still a pause, measured as at least what the window shows.
     # Known bias, pinned by a test: the R location is not exactly on the apex,
     # so a gap reads a few tens of ms off, in either direction.
     #
-    # Only a QUIET gap is a pause: one with 0.5 mV or more inside it (after
-    # trimming the T wave of the beat before and the P wave of the beat after)
-    # holds a beat the detector missed or artifact, and is unreadable.
+    # Only a QUIET gap is a pause (long_gaps): one with 0.5 mV or more inside
+    # it (after trimming the T wave of the beat before and the P wave of the
+    # beat after) holds a beat the detector missed or artifact, and is
+    # unreadable.
     edges = np.concatenate([[0], peaks, [len(x) - 1]])
-    after, before = int(0.45 * fs), int(0.25 * fs)
     quiet, unreadable = 0.0, 0.0
-    for i in range(len(edges) - 1):
-        g = (edges[i + 1] - edges[i]) / fs
-        if g <= PAUSE_WARNING_SEC:
-            continue
-        a = edges[i] + (after if i > 0 else 0)
-        b = edges[i + 1] - (before if i + 1 < len(edges) - 1 else 0)
-        inner = x[a:b] if b > a else x[edges[i]:edges[i + 1]]
-        if inner.size and float(np.ptp(inner)) >= ABSENCE_MAX_PTP_MV:
+    for a, b, is_quiet, _, _ in long_gaps(x, peaks, fs):
+        g = (b - a) / fs
+        if not is_quiet:
             unreadable = max(unreadable, g)
-        else:
-            quiet = max(quiet, g)
+        elif g > quiet:
+            quiet, rep.gap_at = g, (a, b)
     rep.longest_gap_sec = quiet if quiet else float(np.diff(edges).max() / fs)
     rep.unreadable_gap_sec = unreadable
     f = classify_gap(quiet) if quiet else None
@@ -440,11 +510,11 @@ def analyse(x: np.ndarray, fs: int = TARGET_FS, ref_amp_mv: float | None = None)
         rep.findings.append(f)
 
     if len(peaks) < 2:
-        return rep
+        return _searched(x, fs, rep, template, p_wave)
     rr = np.diff(peaks) / fs
     rr = rr[rr > 0]
     if rr.size == 0:
-        return rep
+        return _searched(x, fs, rep, template, p_wave)
     rep.rr_sec = rr
     rep.bpm = float(60.0 / np.median(rr))
     findings, held = rate_findings(rr)
@@ -457,20 +527,79 @@ def analyse(x: np.ndarray, fs: int = TARGET_FS, ref_amp_mv: float | None = None)
             and rep.fast_run_bpm >= FAST_NARROW_BPM and rep.qrs_class == "narrow"):
         rep.findings.append(Finding("fast_narrow", "warning", rep.fast_run_bpm,
                                     detail=f"QRS {rep.qrs_ms:.0f} ms"))
+    return _searched(x, fs, rep, template, p_wave)
+
+
+def _searched(x: np.ndarray, fs: int, rep: RateReport, template, p_wave) -> RateReport:
+    """rep after the second search for missed beats (rules/gap_search.py) with gap_search.GAP_SEARCH on; rep as it
+    is with the switch off."""
+    from . import gap_search                      # here, not at the top: gap_search calls this module's rules
+
+    if gap_search.GAP_SEARCH:
+        gap_search.search(x, fs, rep, template, p_wave)
     return rep
+
+
+GUARD_EDGE_SEC = 1.0   # ours: the template guard checks each window's newest stride of beats this far from its end,
+                       # where a beat has its whole template window and the beats around it were seen (as
+                       # template_pairs.detect_all keeps the middle of each window)
+
+
+def guard_span(win: int, step: int, fs: int) -> tuple:
+    """(lo, hi): the samples of a window whose beats the template guard checks, its newest stride ending
+    GUARD_EDGE_SEC before its end. The spans of windows a stride apart follow one another, so every beat is
+    checked once."""
+    e = int(round(GUARD_EDGE_SEC * fs))
+    return max(0, win - step - e), win - e
+
+
+def template_guard(template, fs: int):
+    """A beat_match.TemplateGuard for the patient's QRS template with qrs_detect.TEMPLATE_GUARD on; None with the
+    switch off or with no template."""
+    if not qrs_detect.TEMPLATE_GUARD or template is None:
+        return None
+    from .beat_match import TemplateGuard
+
+    return TemplateGuard(template, fs)
+
+
+def template_stands(guard) -> bool:
+    """Whether a window may use the template and the memory handed on: always with qrs_detect.TEMPLATE_GUARD off;
+    with it on, only with a template (guard from template_guard) that the guard does not call stale."""
+    return not qrs_detect.TEMPLATE_GUARD or (guard is not None and not guard.stale)
 
 
 def sliding_reports(signal: np.ndarray, fs: int = TARGET_FS,
                     window_sec: float = RULES_WINDOW_SEC,
-                    stride_sec: float = RULES_STRIDE_SEC, ref_amp_mv: float | None = None):
+                    stride_sec: float = RULES_STRIDE_SEC, ref_amp_mv: float | None = None, p_wave=None,
+                    template=None):
     """Yield (t_end, report) over a recording at the deployment window/stride.
 
     t_end is the time in seconds at the end of the window, which is when the
-    device would have the data to decide.
+    device would have the data to decide. With qrs_detect.MEMORY_CARRY on,
+    each window gets the size memory the window before handed on. p_wave: the
+    patient's P wave from patch-on, for qrs_detect.P_WAVE_CHECK; template:
+    the patient's QRS template from patch-on, for qrs_detect.SHAPE_CHECK.
+    With qrs_detect.TEMPLATE_GUARD on, while the guard says the template no
+    longer stands for the patient's beats, or with no template, a window
+    runs without the template and without the memory handed on (as the app
+    today); the memory starts again empty once the template stands again.
+    Each window's newest beats are checked against the template (guard_span).
     """
     win, step = int(window_sec * fs), int(stride_sec * fs)
+    guard = template_guard(template, fs)
+    lo, hi = guard_span(win, step, fs)
+    carry = [] if qrs_detect.MEMORY_CARRY else None
     for start in range(0, len(signal) - win + 1, step):
-        yield (start + win) / fs, analyse(signal[start:start + win], fs, ref_amp_mv)
+        on = template_stands(guard)
+        x = signal[start:start + win]
+        rep = analyse(x, fs, ref_amp_mv, carry=carry if on else None, carry_at=step, p_wave=p_wave,
+                      template=template if on else None)
+        if qrs_detect.MEMORY_CARRY:
+            carry = rep.carry if on else []
+        if guard is not None:
+            guard.feed(x, rep.peaks, start, lo, hi)
+        yield (start + win) / fs, rep
 
 
 if __name__ == "__main__":

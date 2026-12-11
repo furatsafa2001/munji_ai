@@ -130,15 +130,28 @@ Rate check by the beat model (config.BEAT_CHECK; rules/beat_check.py)
     beat_check_more.py); experiments/beat_check_app.py checks that this
     layer gives the alerts those runs measured.
 
+    Tachycardia (DecisionConfig.beat_check_tachy, config.BEAT_CHECK_TACHY):
+    the false tachycardia alerts come from the opposite fault, beats counted
+    on top of the real ones (T waves, noise). A tachycardia finding is kept
+    only if the beat model's beats give a tachycardia finding too, any of the
+    family; the rest is as above. Passed its bars
+    (experiments/tachy_check_eval.py); experiments/tachy_check_app.py checks
+    that this layer gives the alerts that run measured.
+
     The check needs the beat model's beats to be final: 10 to 17.5 s after
     the rate window ends (the beat window that starts in its last 10 s must
-    end). So the brady and absence families are decided in window order as
-    their beats become final (on_beat_check, or a later on_rate); each alert
-    keeps its window's time t and carries how late it went out (evidence
-    "delay_s"). Waiting is bounded: after BEAT_CHECK_MAX_WAIT_SEC (one beat
-    window, 20 s) a window is decided without the check, so a stalled beat
-    model never holds an alert back longer. Everything else (tachycardia,
-    the technical notices) is decided when the window comes, as before.
+    end). So the brady and absence families, and the tachy family with its
+    check on, are decided in window order as their beats become final
+    (on_beat_check, or a later on_rate); each alert keeps its window's time t
+    and carries how late it went out (evidence "delay_s"). Waiting is
+    bounded: after BEAT_CHECK_MAX_WAIT_SEC (one beat window, 20 s) a window
+    is decided without the check, so a stalled beat model never holds an
+    alert back longer. Everything else (the fast-narrow family, the technical
+    notices, and tachycardia with its check off) is decided when the window
+    comes, as before. A fast-narrow event (on_fast_narrow) that comes while a
+    sustained tachycardia waits for the check is sent, not entered under it:
+    the tachycardia alert is not out yet and may yet be held (UNSURE sends),
+    so at worst both are sent for one episode.
 
     Asystole is never held and never waits: it is sent when its window
     comes, unless the absence episode is sure to be open with asystole
@@ -153,6 +166,37 @@ Rate check by the beat model (config.BEAT_CHECK; rules/beat_check.py)
     on_beat_check; until then, and with DecisionConfig.beat_check off, every
     family is decided at once as before. tests/test_beat_check.py is the
     behaviour the Dart port must match here.
+
+Second search for missed beats (rules/gap_search.py, switch GAP_SEARCH, off)
+    The rate engine itself takes a pause or brady finding away, or lowers a
+    profound bradycardia to sustained, before the report reaches on_rate; a
+    finding taken away counts as no finding here, as a held one does. This
+    layer changes no rule for it. It only keeps each finding the search took
+    away or lowered, in a window where that finding would have counted, for
+    the doctor's report data (gap_search_withheld, in report()); none of it
+    is sent.
+
+Window agreement (config.RATE_VOTE, off; experiments/rate_vote_eval.py)
+    The rate engine runs its detector afresh on every 40 s window, every
+    2.5 s, so one gap or slow run is read again in each window that holds
+    it, each time from another start. A real pause or slow rhythm is in the
+    signal and is read again; a pause the detector made by missing beats
+    can depend on where its window began. With the switch on
+    (DecisionConfig.rate_vote, config.RATE_VOTE_RULE when a config is made),
+    a pause or brady episode starts only when its finding is in rule[0] of
+    the family's last rule[1] decided windows (3 of 4: the alert at least
+    5 s later than with one window); the most urgent of those findings is
+    sent, with the time of the window that completes the count. Nothing
+    else changes: an asystole starts its episode at once and is never held;
+    an open episode escalates and ends as before; tachycardia is not voted.
+    UNSURE sends: a window that could not judge the family (leads off,
+    missing samples, or, for brady, the gate's rejection, the windows
+    _counted leaves out) cannot disagree. While a finding waits it counts as
+    agreeing, so a pause followed by a lost signal is still sent; with
+    nothing waiting it is left out. The windows a finding was held in and
+    the alerts an unsure window completed are counted in report()
+    ["rate_vote"]. With the beat check on, the windows are voted in the
+    order they are decided, after the check.
 
 Priority
     VF/VT, then WCT, then everything else. While a VF/VT or WCT episode is
@@ -351,6 +395,12 @@ from ..rules.rate_engine import NOTIFY_LEVELS
 SEVERITY = ("info", "warning", "critical")
 
 
+def _rate_vote_default():
+    """config.RATE_VOTE_RULE while config.RATE_VOTE is on, else None (no window agreement). Read each time a
+    DecisionConfig is made, so the switch set at run time holds for every layer made after it."""
+    return tuple(C.RATE_VOTE_RULE) if C.RATE_VOTE else None
+
+
 @dataclass
 class DecisionConfig:
     shock_threshold: float = C.SHOCKABLE_THRESHOLD
@@ -370,7 +420,9 @@ class DecisionConfig:
     own_beat_keep_median: bool = C.OWN_BEAT_KEEP_MEDIAN
     vfvt_zone: tuple = tuple(C.VFVT_NAME_ZONE)   # P(VT) at or below: VF; at or above: VT
     beat_check: bool = C.BEAT_CHECK
+    beat_check_tachy: bool = C.BEAT_CHECK_TACHY   # the tachy family waits for the beat check too
     beat_check_max_wait: float = C.BEAT_CHECK_MAX_WAIT_SEC
+    rate_vote: tuple | None = field(default_factory=_rate_vote_default)   # (n, m) or None: window agreement
 
 
 @dataclass
@@ -446,10 +498,16 @@ class _Episode:
 
 @dataclass
 class _Waiting:
-    """A rate window whose brady and absence findings wait for the beat check."""
+    """A rate window whose brady and absence findings (and tachy ones, with the tachy check) wait for the beat
+    check."""
     t: float
     found: list               # its counted findings of those families
     asystole: bool            # one of them is an asystole (sent at once, never held)
+    analysed: dict = field(default_factory=dict)   # family -> the window could judge it (window agreement)
+
+
+# A window that could not judge a voted family, while one of its findings waits (window agreement).
+_UNSURE = object()
 
 
 class DecisionLayer:
@@ -470,6 +528,7 @@ class DecisionLayer:
         self._poor = _Episode(c.poor_signal_rule, c.shock_episode_end)
         self._rate: dict = {}
         self._rate_level: dict = {}
+        self.gap_search_withheld: list = []   # (t, gap_search.Withheld) of windows that counted; never sent
         self.rate_report_windows: dict = {}
         self.no_data_windows = 0
         self.lead_off_windows = 0
@@ -521,7 +580,11 @@ class DecisionLayer:
         self._bc_spans: list = []             # analysed beat-window spans (samples), merged
         self._bc_final = -1                   # beats and spans are final before this sample
         self._asys_told_t = -np.inf           # the latest asystole sent when its window came
-        self.beat_check_counts = {"checked": 0, "unchecked": 0, "held_brady": 0, "held_pause": 0}
+        self.beat_check_counts = {"checked": 0, "unchecked": 0, "held_brady": 0, "held_pause": 0, "held_tachy": 0}
+        # window agreement (cfg.rate_vote): each voted family's last windows, while no episode is open
+        self._vote: dict = {}                 # family -> deque of a finding, None (no finding) or _UNSURE
+        self.rate_vote_held = {f: 0 for f in VOTED_FAMILIES}     # windows whose finding waited for agreement
+        self.rate_vote_unsure = {f: 0 for f in VOTED_FAMILIES}   # alerts an unsure window helped complete
 
     # ---------------------------------------------------------------- inputs
     def on_shockable(self, t: float, p_shockable: float, rate=None,
@@ -643,23 +706,36 @@ class DecisionLayer:
         """One rate-engine window ending at t. lead_off: True, False, or None if unknown.
 
         With the beat check on (on_beat_check called), its brady and absence
-        findings wait for the beat model's beats and are decided from a later
-        call; an asystole among them is sent now. The returned alerts can
-        then include those of earlier windows, each with its own t."""
+        findings (and tachy ones, with cfg.beat_check_tachy) wait for the beat
+        model's beats and are decided from a later call; an asystole among
+        them is sent now. The returned alerts can then include those of
+        earlier windows, each with its own t."""
         self._now = max(self._now, float(t))
         notices = self._rate_notices(t, usable, lead_off, complete)
         found = self._counted(rate, usable, lead_off, complete)
+        analysed = self._analysed(usable, lead_off, complete)
+        self._keep_withheld(t, rate, usable, lead_off, complete)
         if not self._checking():
-            return self._emit(notices + self._rate_step(t, found, tuple(RATE_FAMILIES)))
-        out = notices + self._rate_step(t, found, NOW_FAMILIES)
-        late = [f for f in found if f.family in CHECKED_FAMILIES]
+            return self._emit(notices + self._rate_step(t, found, tuple(RATE_FAMILIES), analysed=analysed))
+        checked = self._checked_families()
+        out = notices + self._rate_step(t, found, tuple(f for f in RATE_FAMILIES if f not in checked))
+        late = [f for f in found if f.family in checked]
         asystole = any(f.kind == "asystole" for f in late)
         if asystole:
             out += self._asystole_now(t, late)
-        self._waiting.append(_Waiting(float(t), late, asystole))
+        self._waiting.append(_Waiting(float(t), late, asystole, analysed))
         out += self._release()
         self._trim()
         return self._emit(out)
+
+    @staticmethod
+    def _analysed(usable: bool, lead_off, complete: bool) -> dict:
+        """For each voted family, whether this window could judge it: _counting's rule (rate findings in a
+        gate-accepted window, absence findings with the leads on, the gate when unknown; nothing with the leads
+        off or samples missing)."""
+        if not complete or lead_off is True:
+            return {f: False for f in VOTED_FAMILIES}
+        return {"absence": bool(lead_off is False or usable), "brady": bool(usable)}
 
     def _rate_notices(self, t: float, usable: bool, lead_off, complete: bool) -> list:
         """The technical side of a rate window: its counts and the poor-signal notice."""
@@ -680,10 +756,14 @@ class DecisionLayer:
         """The window's findings that count: rate findings in gate-accepted
         windows, absence findings with the leads on (the gate when unknown),
         nothing when the leads are off or samples are missing."""
+        return self._counting(getattr(rate, "findings", []), usable, lead_off, complete)
+
+    def _counting(self, findings, usable: bool, lead_off, complete: bool) -> list:
+        """Those of these findings that count, by _counted's rule."""
         if not complete or lead_off is True:
             return []
         out = []
-        for f in getattr(rate, "findings", []):
+        for f in findings:
             counts = usable if f.basis == "rate" else (lead_off is False or (lead_off is None and usable))
             if not counts:
                 continue
@@ -692,10 +772,21 @@ class DecisionLayer:
             out.append(f)
         return out
 
-    def _rate_step(self, t: float, found: list, families: tuple, delay: float | None = None) -> list:
+    def _keep_withheld(self, t: float, rate, usable: bool, lead_off, complete: bool) -> None:
+        """For the doctor's report data: each finding the second search for missed beats took away or lowered in
+        this window (rate.gap_search.withheld, rules/gap_search.py), where it would have counted by _counted's rule.
+        Nothing is sent and nothing else changes."""
+        for w in getattr(getattr(rate, "gap_search", None), "withheld", None) or []:
+            if self._counting([w.finding], usable, lead_off, complete):
+                self.gap_search_withheld.append((float(t), w))
+
+    def _rate_step(self, t: float, found: list, families: tuple, delay: float | None = None,
+                   analysed: dict | None = None) -> list:
         """One window's counted findings for these families: the report counts,
         then each family's episode. delay: seconds after t that the window is
-        decided, for a window that waited for the beat check."""
+        decided, for a window that waited for the beat check. analysed: for
+        each voted family, whether the window could judge it (window
+        agreement; None: it could)."""
         worst: dict = {}         # family -> most urgent finding that is sent
         graded: dict = {}        # family -> most severe report-only finding
         for f in found:
@@ -722,6 +813,10 @@ class DecisionLayer:
             f = worst.get(family)
             alerting = f is not None
             ep = self._rate_episode(family)
+            vote = None
+            if self.cfg.rate_vote and family in VOTED_FAMILIES and not ep.active:
+                f, vote = self._vote_step(family, f, analysed)
+                alerting = f is not None
             started = ep.step(alerting)
             if not ep.active:
                 self._rate_level.pop(family, None)
@@ -740,8 +835,42 @@ class DecisionLayer:
             ev = {"value": float(f.value), "notify": f.notify}
             if delay is not None:
                 ev["delay_s"] = delay
+            if vote is not None:
+                ev["vote"] = vote
             out.append(Alert(t, f.kind, severity, "rate", f.detail, ev))
         return out
+
+    def _vote_step(self, family: str, f, analysed: dict | None) -> tuple:
+        """Window agreement (cfg.rate_vote = (n, m)) for a voted family with no
+        episode open: this window's most urgent sending finding f (or None)
+        joins the family's last m windows. Returns (the finding to send, the
+        vote) once n of them agree, else (None, None). A window that could
+        not judge the family joins as unsure while a finding waits, and then
+        agrees (UNSURE sends); with none waiting it joins nothing. An asystole
+        agrees at once. The finding sent is the most urgent waiting, the
+        newest of equals."""
+        n, m = self.cfg.rate_vote
+        q = self._vote.get(family)
+        if q is None or q.maxlen != m:
+            q = self._vote[family] = deque(maxlen=m)
+        judged = True if analysed is None else bool(analysed.get(family, True))
+        if judged:
+            q.append(f)
+        elif any(x is not None and x is not _UNSURE for x in q):
+            q.append(_UNSURE)
+        waiting = [x for x in q if x is not None and x is not _UNSURE]
+        unsure = sum(x is _UNSURE for x in q)
+        if f is not None and judged and f.kind == "asystole":
+            q.clear()
+            return f, {"found": len(waiting), "unsure": unsure, "asystole": True}
+        if waiting and len(waiting) + unsure >= n:
+            q.clear()
+            self.rate_vote_unsure[family] += int(unsure > 0)
+            best = max(reversed(waiting), key=lambda x: NOTIFY_LEVELS.index(x.notify))
+            return best, {"found": len(waiting), "unsure": unsure}
+        if f is not None and judged:
+            self.rate_vote_held[family] += 1
+        return None, None
 
     def _rate_episode(self, family: str) -> _Episode:
         ep = self._rate.get(family)
@@ -776,6 +905,10 @@ class DecisionLayer:
 
     def _checking(self) -> bool:
         return self.cfg.beat_check and self._bc_on
+
+    def _checked_families(self) -> tuple:
+        """The families the beat check holds back: CHECKED_FAMILIES, and tachy with cfg.beat_check_tachy."""
+        return CHECKED_FAMILIES + (TACHY_CHECKED if self.cfg.beat_check_tachy else ())
 
     def _asystole_now(self, t: float, late: list) -> list:
         """Send this window's asystole now, unless the absence episode is sure
@@ -814,13 +947,16 @@ class DecisionLayer:
             found = w.found
             if final and self._covered(end - win, end):
                 lo, hi = bisect.bisect_left(self._bc_beats, end - win), bisect.bisect_left(self._bc_beats, end)
-                found, held = check_findings(found, report_from_beats(self._bc_beats[lo:hi], end - win, end))
+                found, held = check_findings(found, report_from_beats(self._bc_beats[lo:hi], end - win, end),
+                                             tachy=self.cfg.beat_check_tachy)
                 self.beat_check_counts["checked"] += 1
                 self.beat_check_counts["held_brady"] += int(any(f.family == "brady" for f in held))
                 self.beat_check_counts["held_pause"] += int(any(f.kind == "pause" for f in held))
+                self.beat_check_counts["held_tachy"] += int(any(f.family == "tachy" for f in held))
             else:
                 self.beat_check_counts["unchecked"] += 1
-            out += self._rate_step(w.t, found, CHECKED_FAMILIES, delay=round(self._now - w.t, 3))
+            out += self._rate_step(w.t, found, self._checked_families(), delay=round(self._now - w.t, 3),
+                                   analysed=w.analysed or None)
         return out
 
     def _covered(self, a: int, b: int) -> bool:
@@ -1003,7 +1139,8 @@ class DecisionLayer:
                 or (self._vt_active and self._vt_source != "baseline"))
 
     def _tachy_told(self) -> bool:
-        """A sustained-tachycardia notification is open (sent, episode not over)."""
+        """A sustained-tachycardia notification is open (sent, episode not over). One still waiting for the beat
+        check (cfg.beat_check_tachy) is not: it may yet be held."""
         ep = self._rate.get("tachy")
         return bool(ep is not None and ep.active and "tachy" in self._rate_level)
 
@@ -1184,7 +1321,10 @@ class DecisionLayer:
                                        for r in self.recording_requests],
                 "fast_narrow": self._fast_narrow_report(),
                 "vfvt_held": [(t, dict(ev)) for t, ev in self.vfvt_held],
+                "gap_search_withheld": [(t, w.as_dict()) for t, w in self.gap_search_withheld],
                 "beat_check": {**self.beat_check_counts, "waiting": len(self._waiting)},
+                "rate_vote": {"rule": list(self.cfg.rate_vote) if self.cfg.rate_vote else None,
+                              "held": dict(self.rate_vote_held), "unsure": dict(self.rate_vote_unsure)},
                 "alerts": [(a.t, a.kind, a.severity) for a in self.alerts]}
 
     def _fast_narrow_report(self) -> dict:
@@ -1264,5 +1404,11 @@ RATE_FAMILIES = {
 
 # The families the beat check can hold back (rules/beat_check.check_findings):
 # decided when the beat model's beats are final. The others are decided at once.
+# The tachy family joins them with DecisionConfig.beat_check_tachy
+# (config.BEAT_CHECK_TACHY): DecisionLayer._checked_families.
 CHECKED_FAMILIES = ("absence", "brady")
-NOW_FAMILIES = tuple(f for f in RATE_FAMILIES if f not in CHECKED_FAMILIES)
+TACHY_CHECKED = ("tachy",)
+
+# The families window agreement (DecisionConfig.rate_vote) holds: pause and
+# bradycardia. An asystole in the absence family is never held.
+VOTED_FAMILIES = ("absence", "brady")

@@ -1,13 +1,16 @@
-"""The beat model's check before brady and pause alerts (rules/beat_check.py, DecisionLayer.on_beat_check).
+"""The beat model's check before brady, pause and tachycardia alerts (rules/beat_check.py,
+DecisionLayer.on_beat_check).
 
 These are the cases the Dart port in the app must reproduce. No model and no data: beats and signals are built
-here; the evaluation's own functions (experiments/beat_check_eval.py, detector_compare.py) are the reference.
+here; the evaluations' own functions (experiments/beat_check_eval.py, tachy_check_eval.py, detector_compare.py) are
+the reference.
 
     python tests/test_beat_check.py
 """
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -16,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments"))
 
 import beat_check_eval as BC  # noqa: E402
 import detector_compare as D  # noqa: E402
+import tachy_check_eval as TC  # noqa: E402
 
 from munji_ai import config as C  # noqa: E402
 from munji_ai.decision.decision_layer import DecisionConfig, DecisionLayer  # noqa: E402
@@ -100,15 +104,16 @@ def drive(dl, reports, ups, beat_first=True, flush=True) -> list:
     return out
 
 
-def in_order(reports, bm=None, covered=None) -> list:
-    """The evaluated rule: every window checked (beat_check_eval.checked) where covered whole, then the decision
-    layer in window order, nothing waiting (beat_check_eval.alert_run)."""
+def in_order(reports, bm=None, covered=None, rule=BC.checked) -> list:
+    """The evaluated rule: every window checked (beat_check_eval.checked; tachy_check_eval.tachy_checked for the
+    tachycardia check) where covered whole, then the decision layer in window order, nothing waiting
+    (beat_check_eval.alert_run)."""
     dl = DecisionLayer(DecisionConfig(beat_check=False))
     out = []
     for t, rep in sorted(reports.items()):
         end = int(round(t * FS))
         if bm is not None and covered[end - WIN:end].all():
-            rep = BC.checked(rep, reference_report(bm, end - WIN, end), False)
+            rep = rule(rep, reference_report(bm, end - WIN, end), False)
         out += dl.on_rate(t, rep, usable=True, lead_off=False)
     return out
 
@@ -152,12 +157,32 @@ def rule_tests():
         want = BC.checked(rep, bm_rep, False).findings
         same &= kept == want and len(kept) + len(held) == len(rep.findings)
     check("check_findings keeps exactly what beat_check_eval.checked keeps (the rule judged)", same)
+    same = True
+    for case in range(400):
+        rep = RateReport(findings=[Finding(k, "warning", 1.0) for k in rng.choice(kinds_, int(rng.integers(0, 5)))])
+        bm_rep = RateReport(findings=[Finding(k, "warning", 1.0) for k in rng.choice(kinds_, int(rng.integers(0, 3)))])
+        kept, held = B.check_findings(rep.findings, bm_rep, tachy=True)
+        want = TC.tachy_checked(rep, bm_rep, False).findings
+        same &= kept == want and len(kept) + len(held) == len(rep.findings)
+    check("with tachy, check_findings keeps exactly what tachy_check_eval.tachy_checked keeps (the rule judged)",
+          same)
     rep = RateReport(findings=[Finding("sustained_bradycardia", "critical", 35), Finding("pause", "warning", 4),
                                Finding("asystole", "critical", 8), Finding("sustained_tachycardia", "critical", 190)])
     kept, held = B.check_findings(rep.findings, RateReport(bpm=70))
     check("beats at a normal rate: brady and pause held; asystole and tachycardia kept",
           [f.kind for f in kept] == ["asystole", "sustained_tachycardia"]
           and [f.kind for f in held] == ["sustained_bradycardia", "pause"])
+    kept, held = B.check_findings(rep.findings, RateReport(bpm=70), tachy=True)
+    check("... with tachy: the tachycardia held too; the asystole still kept",
+          [f.kind for f in kept] == ["asystole"]
+          and [f.kind for f in held] == ["sustained_bradycardia", "pause", "sustained_tachycardia"])
+    fast = rhythm([(120, 40)], t0=0.3)
+    bm_rep = B.report_from_beats(idx(fast), 0, WIN)
+    kept, held = B.check_findings(rep.findings, bm_rep, tachy=True)
+    check("beats at 120 bpm: a tachycardia finding of the family (over 100 held 17 beats), so the sustained "
+          "tachycardia is kept, whatever rate the rate engine read",
+          "sustained_tachycardia" in [f.kind for f in kept] and "tachy" in {f.family for f in bm_rep.findings},
+          f"{[f.kind for f in bm_rep.findings]}")
 
 
 # ------------------------------------------------------------------ the beats
@@ -357,16 +382,24 @@ def layer_tests():
     print("\nWhat the check does not touch, and its limits\n")
     tachy = RateReport(findings=[Finding("sustained_tachycardia", "critical", 190)])
     rep = {40 + 2.5 * i: (tachy if 10 <= i < 20 else RateReport()) for i in range(40)}
-    dl = DecisionLayer()
-    for t, u in updates(normal, n):
-        if t > 40:
-            break
-        dl.on_beat_check(u)
-    got = []
-    for t, r in sorted(rep.items()):
-        got += [(t, a.t, a.kind, "delay_s" in a.evidence) for a in dl.on_rate(t, r, usable=True, lead_off=False)]
-    check("sustained tachycardia: sent from its own window's call, never waits", got and got[0][0] == got[0][1]
-          and got[0][2] == "sustained_tachycardia" and not got[0][3], f"{got}")
+    got = {}
+    for on in (False, True):
+        dl = DecisionLayer(DecisionConfig(beat_check_tachy=on))
+        for t, u in updates(normal, n):
+            if t > 40:
+                break
+            dl.on_beat_check(u)
+        got[on] = []
+        for t, r in sorted(rep.items()):
+            new = dl.on_rate(t, r, usable=True, lead_off=False)
+            got[on] += [(t, a.t, a.kind, a.evidence.get("delay_s")) for a in new]
+    g = got[False]
+    check("the tachycardia check off: sustained tachycardia sent from its own window's call, never waits",
+          g and g[0][0] == g[0][1] and g[0][2] == "sustained_tachycardia" and g[0][3] is None, f"{g}")
+    g = got[True]
+    check("on, the beat model stalled at 40 s: the tachycardia goes out unchecked, BEAT_CHECK_MAX_WAIT_SEC after "
+          "its window, at its window's time", g and g[0][2] == "sustained_tachycardia" and g[0][1] == got[False][0][1]
+          and g[0][3] == C.BEAT_CHECK_MAX_WAIT_SEC and g[0][0] - g[0][1] == C.BEAT_CHECK_MAX_WAIT_SEC, f"{g[:1]}")
 
     miss = normal[(normal >= 40 * FS) & (normal < 120 * FS)][::2]
     rep = ours_reports(np.setdiff1d(normal, miss), n)
@@ -403,35 +436,150 @@ def layer_tests():
     check("no beat window ever sent: decided at once, as before the check", sent(plain_first) == sent(in_order(rep)))
 
 
+# ------------------------------------------------------------------ the tachycardia check
+def t_waves(beats, lo_s: float, hi_s: float, after_s: float = 0.30) -> np.ndarray:
+    """The beats with a T wave counted after each one from lo_s to hi_s: the false tachycardia
+    experiments/tachy_false_why.py found (beats on top of the real ones)."""
+    b = np.asarray(beats, np.int64)
+    extra = b[(b >= lo_s * FS) & (b < hi_s * FS)] + int(round(after_s * FS))
+    return np.union1d(b, extra)
+
+
+def tachy_tests():
+    print("\nThe tachycardia check (DecisionConfig.beat_check_tachy, config.BEAT_CHECK_TACHY)\n")
+    check("on as imported", C.BEAT_CHECK_TACHY is True and DecisionConfig().beat_check_tachy is True)
+    sec = 200.0
+    n = int(sec * FS)
+    every = np.ones(n, bool)
+    calm = idx(rhythm([(95, sec)]))
+    calm = calm[calm < n]
+    rep = ours_reports(t_waves(calm, 40, 120), n)
+    plain = in_order(rep)
+    check("ours alone: the T waves counted give a false sustained tachycardia",
+          kinds(plain) == ["sustained_tachycardia"], f"{sent(plain)}")
+    dl = DecisionLayer()
+    app = drive(dl, rep, updates(calm, n))
+    bc = dl.report()["beat_check"]
+    check("the beat model sees 95 bpm: the tachycardia is held, nothing sent", kinds(app) == [], f"{sent(app)}")
+    check("... the held windows are counted (held_tachy)", bc["held_tachy"] > 0 and bc["waiting"] == 0, f"{bc}")
+    check("... as tachy_check_eval's rule gives it", sent(app) == sent(in_order(rep, calm, every, TC.tachy_checked)))
+    off = drive(DecisionLayer(DecisionConfig(beat_check_tachy=False)), rep, updates(calm, n))
+    check("the tachycardia check off: sent, as ours alone", sent(off) == sent(plain))
+
+    fast = idx(rhythm([(80, 50), (190, 70), (80, 80)]))
+    fast = fast[fast < n]
+    rep = ours_reports(fast, n)
+    plain = in_order(rep)
+    app = drive(DecisionLayer(), rep, updates(fast, n))
+    d = delays(app, "sustained_tachycardia")
+    check("a true tachycardia the beat model sees too: sent, at the same window time as ours alone",
+          sent(app) == sent(plain) and "sustained_tachycardia" in kinds(app), f"{sent(app)}")
+    check("... 10 to 17.5 s after its window (delay_s), as brady and pause", d and all(10 <= v <= 17.5 for v in d),
+          f"{d}")
+
+    rep = ours_reports(t_waves(calm, 40, 120), n)
+    dl = DecisionLayer()
+    holes = drive(dl, rep, updates(calm, n, analysed=lambda s: s not in (int(80 * FS), int(90 * FS))))
+    check("two beat windows in a row the gate failed: the rate windows over the hole keep their finding, the "
+          "false tachycardia is sent unchecked (UNSURE sends)",
+          kinds(holes) == ["sustained_tachycardia"] and holes[0].t > 90 and dl.report()["beat_check"]["unchecked"] > 4,
+          f"{sent(holes)}")
+
+    print("\nA fast-narrow event while a sustained tachycardia waits for the check\n")
+    rep = ours_reports(fast, n)
+    t_alert = sent(in_order(rep))[0][0]
+    ups = updates(fast, n)
+    ev = sorted([(t, 0, "b", u) for t, u in ups] + [(t, 1, "r", r) for t, r in rep.items()], key=lambda e: e[:2])
+    event = SimpleNamespace(kind="alert", t=t_alert + STEP / FS, info={"bpm": 190.0})
+    out = {}
+    for on in (True, False):
+        dl, got = DecisionLayer(DecisionConfig(beat_check_tachy=on)), []
+        for t, _, kind, p in ev:
+            if t > event.t:
+                break
+            got += dl.on_beat_check(p) if kind == "b" else dl.on_rate(t, p, usable=True, lead_off=False)
+        fn = dl.on_fast_narrow([event], usable=True, lead_off=False)
+        for t, _, kind, p in ev:
+            if t > event.t:
+                got += dl.on_beat_check(p) if kind == "b" else dl.on_rate(t, p, usable=True, lead_off=False)
+        out[on] = (kinds(fn), dl.fast_narrow_log[-1][2], kinds(got + dl.flush()))
+    check("check off: the tachycardia alert is out, the event is entered under it",
+          out[False][:2] == ([], "entered: rate alert open") and out[False][2] == ["sustained_tachycardia"],
+          f"{out[False]}")
+    check("check on: the tachycardia alert still waits, the event is sent (UNSURE sends); the tachycardia alert "
+          "follows, so both go out for one episode",
+          out[True][:2] == (["fast_narrow"], "sent") and out[True][2] == ["sustained_tachycardia"], f"{out[True]}")
+
+
 # ------------------------------------------------------------------ the whole chain against the evaluated rule
-def chain_tests():
-    print("\nThe whole chain (beat windows -> beat track -> decision layer) against the rule as evaluated\n")
-    total, same_n, pause_told, extra_asy, late, worst_delay = 0, 0, 0, 0, [], 0.0
-    exact = True
-    for seed in range(6):
-        rng = np.random.default_rng(100 + seed)
-        sec = 900.0
-        parts, tot = [], 0.0
-        while tot < sec - 20:
-            r = rng.random()
-            part = ((70.0, rng.uniform(20, 60)) if r < 0.5 else (34.0, rng.uniform(32, 60)) if r < 0.62 else
-                    (28.0, rng.uniform(32, 50)) if r < 0.72 else ("gap", rng.uniform(3.3, 5.8)) if r < 0.86 else
-                    ("gap", rng.uniform(6.3, 10.0)))
-            parts.append(part)
-            tot += part[1]
-        true = rhythm(parts)
+def brady_parts(rng, sec: float) -> list:
+    """Normal, slow and very slow stretches, pauses and gaps over an asystole's length."""
+    parts, tot = [], 0.0
+    while tot < sec - 20:
+        r = rng.random()
+        part = ((70.0, rng.uniform(20, 60)) if r < 0.5 else (34.0, rng.uniform(32, 60)) if r < 0.62 else
+                (28.0, rng.uniform(32, 50)) if r < 0.72 else ("gap", rng.uniform(3.3, 5.8)) if r < 0.86 else
+                ("gap", rng.uniform(6.3, 10.0)))
+        parts.append(part)
+        tot += part[1]
+    return parts
+
+
+def brady_ours(rng, tb, sec: float) -> np.ndarray:
+    """Ours misses beats in bursts, and every other beat for a while."""
+    ours = tb.copy()
+    for _ in range(8):
+        k = int(rng.integers(0, len(ours) - 8))
+        ours = np.delete(ours, range(k, k + int(rng.integers(2, 6))))
+    for _ in range(2):
+        a = float(rng.uniform(60, sec - 120))
+        sel = np.flatnonzero((ours >= a * FS) & (ours < (a + 70) * FS))[::2]
+        ours = np.delete(ours, sel)
+    return ours
+
+
+def tachy_parts(rng, sec: float) -> list:
+    """Normal and slow stretches, true fast ones (130 and 190 bpm) and pauses."""
+    parts, tot = [], 0.0
+    while tot < sec - 20:
+        r = rng.random()
+        part = ((70.0, rng.uniform(20, 60)) if r < 0.3 else (95.0, rng.uniform(40, 90)) if r < 0.55 else
+                (190.0, rng.uniform(32, 70)) if r < 0.7 else (130.0, rng.uniform(30, 60)) if r < 0.82 else
+                (34.0, rng.uniform(32, 50)) if r < 0.92 else ("gap", rng.uniform(3.3, 5.8)))
+        parts.append(part)
+        tot += part[1]
+    return parts
+
+
+def tachy_ours(rng, tb, sec: float) -> np.ndarray:
+    """Ours counts the T waves for a while (where the next beat is over 0.5 s away), three times, and misses beats in
+    bursts."""
+    ours = tb.copy()
+    for _ in range(3):
+        a = float(rng.uniform(40, sec - 120))
+        b = tb[(tb >= a * FS) & (tb < (a + 80) * FS)]
+        far = b[:-1][np.diff(b) > 0.5 * FS]
+        ours = np.union1d(ours, far + int(round(0.30 * FS)))
+    for _ in range(4):
+        k = int(rng.integers(0, len(ours) - 8))
+        ours = np.delete(ours, range(k, k + int(rng.integers(2, 6))))
+    return ours
+
+
+def chain(seed0: int, parts_of, ours_of, rule, records: int = 6, sec: float = 900.0) -> dict:
+    """Random records: the rule as evaluated (beat_check_eval.beat_model_beats's beats and cover, each window
+    checked by rule, then alert_run's order) against the app (beat windows -> BeatTrack -> DecisionLayer, every
+    input as it comes), and ours alone. What differs, sorted into the documented differences and the rest."""
+    st = {"total": 0, "same": 0, "pause_told": 0, "extra_asy": 0, "late": 0, "worst": 0.0, "exact": True,
+          "rule": [], "plain": []}
+    for seed in range(records):
+        rng = np.random.default_rng(seed0 + seed)
+        true = rhythm(parts_of(rng, sec))
         true = true[true < sec - 1]
         x = ecg_at(sec, true, seed=seed)
         n = len(x)
         tb = idx(true)
-        ours = tb.copy()                                   # ours misses beats in bursts, and every other for a while
-        for _ in range(8):
-            k = int(rng.integers(0, len(ours) - 8))
-            ours = np.delete(ours, range(k, k + int(rng.integers(2, 6))))
-        for _ in range(2):
-            a = float(rng.uniform(60, sec - 120))
-            sel = np.flatnonzero((ours >= a * FS) & (ours < (a + 70) * FS))[::2]
-            ours = np.delete(ours, sel)
+        ours = ours_of(rng, tb, sec)
         seen = tb[rng.random(len(tb)) > 0.02]              # the beat model misses a few
         windows = []
         for s in range(0, n - BLEN + 1, BSTRIDE):
@@ -439,7 +587,6 @@ def chain_tests():
             c = inside + rng.integers(-5, 6, len(inside))
             windows.append((s, bool(rng.random() > 0.05), np.sort(c[(c >= s) & (c < s + BLEN)])))
         reports = ours_reports(ours, n)
-        # the rule as evaluated: beat_check_eval.beat_model_beats's beats and cover, then alert_run's order
         found = sorted(int(v) for s, an, c in windows if an for v in c)
         kept, last = [], -np.inf
         for b in found:
@@ -451,8 +598,9 @@ def chain_tests():
         for s, an, _ in windows:
             if an:
                 covered[s:s + BLEN] = True
-        want = in_order(reports, bm, covered)
-        # the app: a beat track and the decision layer, every input as it comes
+        want = in_order(reports, bm, covered, rule)
+        st["rule"] += kinds(want)
+        st["plain"] += kinds(in_order(reports, bm, covered))
         track, dl, got = B.BeatTrack(), DecisionLayer(), []
         ev = sorted([((s + BLEN) / FS, 0, ("b", s, an, c)) for s, an, c in windows]
                     + [(t, 1, ("r", r)) for t, r in reports.items()], key=lambda e: (e[0], e[1]))
@@ -463,38 +611,55 @@ def chain_tests():
                 got += dl.on_rate(t, p[1], usable=True, lead_off=False)
         got += dl.on_beat_check(track.flush(x)) + dl.flush()
         w, g = sent(want), sent(got)
-        total += len(w)
-        same_n += len(set(w) & set(g))
+        st["total"] += len(w)
+        st["same"] += len(set(w) & set(g))
         asy_sent = [a.t for a in got if a.kind == "asystole"]
         for t, k in set(w) - set(g):
             if k == "pause" and any(t <= ta <= t + C.BEAT_CHECK_MAX_WAIT_SEC for ta in asy_sent):
-                pause_told += 1
+                st["pause_told"] += 1
             else:
-                exact = False
-                print(f"    seed {seed}: the rule sends {k} at {t}, the app does not")
+                st["exact"] = False
+                print(f"    seed {seed0 + seed}: the rule sends {k} at {t}, the app does not")
         for t, k in set(g) - set(w):
             if k == "asystole":
-                extra_asy += 1
+                st["extra_asy"] += 1
             else:
-                exact = False
-                print(f"    seed {seed}: the app sends {k} at {t}, the rule does not")
-        late += [a for a in got if a.kind == "asystole" and a.evidence.get("delay_s") != 0.0]
-        worst_delay = max([worst_delay] + [a.evidence.get("delay_s", 0.0) for a in got if a.kind != "asystole"])
-        missing_asy = [t for t, k in w if k == "asystole" and (t, k) not in set(g)]
-        exact &= not missing_asy
+                st["exact"] = False
+                print(f"    seed {seed0 + seed}: the app sends {k} at {t}, the rule does not")
+        st["late"] += sum(a.kind == "asystole" and a.evidence.get("delay_s") != 0.0 for a in got)
+        st["worst"] = max([st["worst"]] + [a.evidence.get("delay_s", 0.0) for a in got if a.kind != "asystole"])
+        st["exact"] &= not [t for t, k in w if k == "asystole" and (t, k) not in set(g)]
+    return st
+
+
+def chain_tests():
+    print("\nThe whole chain (beat windows -> beat track -> decision layer) against the rule as evaluated\n")
+    st = chain(100, brady_parts, brady_ours, BC.checked)
     check("6 random 15-minute records: every alert the rule sends, the app sends at the same window time, except "
-          "a pause right before an asystole already sent", exact,
-          f"{same_n} of {total} the same; {pause_told} such pauses")
-    check("every asystole sent when its window came (delay 0)", not late)
-    check("no alert waited longer than BEAT_CHECK_MAX_WAIT_SEC", worst_delay <= C.BEAT_CHECK_MAX_WAIT_SEC,
-          f"longest {worst_delay:.1f} s")
-    print(f"  (reported: {extra_asy} asystole alerts sent twice in an episode, the documented worst case)")
+          "a pause right before an asystole already sent", st["exact"],
+          f"{st['same']} of {st['total']} the same; {st['pause_told']} such pauses")
+    check("every asystole sent when its window came (delay 0)", not st["late"])
+    check("no alert waited longer than BEAT_CHECK_MAX_WAIT_SEC", st["worst"] <= C.BEAT_CHECK_MAX_WAIT_SEC,
+          f"longest {st['worst']:.1f} s")
+    print(f"  (reported: {st['extra_asy']} asystole alerts sent twice in an episode, the documented worst case)")
+
+    print("\n... with the tachycardia check, against tachy_check_eval's rule (T waves counted, true fast runs)\n")
+    st = chain(200, tachy_parts, tachy_ours, TC.tachy_checked)
+    rule, plain = st["rule"].count("sustained_tachycardia"), st["plain"].count("sustained_tachycardia")
+    check("6 random 15-minute records: every alert the rule sends, the app sends at the same window time, except "
+          "a pause right before an asystole already sent", st["exact"],
+          f"{st['same']} of {st['total']} the same; {st['pause_told']} such pauses")
+    check("... the records hold both: true tachycardia alerts sent, and false ones the check held",
+          0 < rule < plain, f"sustained tachycardia alerts: {plain} without the tachycardia check, {rule} with it")
+    check("every asystole sent when its window came (delay 0); no alert waited longer than BEAT_CHECK_MAX_WAIT_SEC",
+          not st["late"] and st["worst"] <= C.BEAT_CHECK_MAX_WAIT_SEC, f"longest {st['worst']:.1f} s")
 
 
 def main() -> int:
     rule_tests()
     beat_tests()
     layer_tests()
+    tachy_tests()
     chain_tests()
     print("\n" + ("ALL CHECKS PASSED" if ok else "SOME CHECKS FAILED"))
     return 0 if ok else 1

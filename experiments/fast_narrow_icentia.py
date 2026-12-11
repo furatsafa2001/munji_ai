@@ -58,7 +58,7 @@ NAN = float("nan")
 DS = "icentia11k"
 PRIMARY = G.SLOWER
 ROWS = [G.NO_AF, "label: first run (neither)", G.LORENZ, G.LORENZ_150, G.LORENZ_REACH, G.SLOWER, G.DOCTOR,
-        G.DOCTOR_PSVT]
+        G.DOCTOR_PSVT, G.RATE150]                # the last: the candidate notification, reported
 MAX_FALSE_PER_DAY = G.MAX_FALSE_NSRDB          # 0.29
 STEP = 5.0                                     # seconds between decisions, as on the 24 h sets
 NEAR_S = 30.0

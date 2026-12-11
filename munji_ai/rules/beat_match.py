@@ -74,6 +74,24 @@ A beat is unlike only when unlike both templates, alike when alike either
 PVCs called unlike 78.8% -> 76.7% (val); on VFDB and CUDB no template made, VT
 beats unlike unchanged (75.1%). Open: a ventricular rhythm under 100 bpm in a
 patient with no earlier PVC passes every guard after about 15 minutes.
+
+Whether the template still stands (TemplateGuard)
+-------------------------------------------------
+qrs_detect's shape check (SHAPE_CHECK) trusts the patch-on template; where the
+template no longer stands for the patient's beats, the check turns real beats
+down. TemplateGuard says when: it judges the template the way an ICD judges
+its own before re-making it (Medtronic, as above, with TemplateUpdater's
+numbers): a usable beat (its interval over 600 ms, under 1.5 s and within
+100 ms of the one before) is checked against the template, and when more than
+30 of the last 100 checks are not alike, the template is stale. Not alike is
+the shape check's own line: the best correlation over the alignment lag under
+ALIKE_C (size left out, as the shape check leaves it out). Ours: every usable
+beat is checked (an implant checks 1 in 10 to spare its battery), so a change
+shows within about 100 beats; the verdict does not wait for 100 checks (more
+than 30 not alike among those so far is stale already: falling back sooner
+only gives up the fix for a while); and nothing is re-made: while the
+template is stale, the caller runs the detector as without it
+(qrs_detect.TEMPLATE_GUARD, rate_engine.sliding_reports).
 """
 
 from __future__ import annotations
@@ -450,3 +468,56 @@ class TemplateUpdater:
             if e.size == u.L + 2 * u.lag:
                 u.ectopic.append(e)
         return u
+
+
+class TemplateGuard:
+    """Whether the patch-on template still stands for the patient's beats (module docstring, "Whether the template
+    still stands"). Feed it the beats of each window as they come, each once and in time order, with feed();
+    new_stream() after a gap in the signal; stale says whether the shape check should go without it."""
+
+    def __init__(self, template, fs: int | None = None):
+        tfs = getattr(template, "fs", None)
+        if tfs is not None and fs is not None and int(tfs) != int(fs):
+            raise ValueError(f"template at {tfs} Hz, signal at {fs} Hz")
+        self.fs = int(tfs or fs)
+        self.waveform = np.asarray(getattr(template, "waveform", template), np.float64)
+        if self.waveform.shape != (sizes(self.fs)[1],):
+            raise ValueError(f"template of {self.waveform.size} samples does not fit fs {self.fs}")
+        self.monitor: deque = deque(maxlen=UPD_MONITOR_N)
+        self.new_stream()
+
+    def new_stream(self) -> None:
+        """A gap in the signal: intervals do not run across it."""
+        self.prev_t = None
+        self.prev_rr = None
+
+    @property
+    def bad(self) -> int:
+        """Checks not alike among the last UPD_MONITOR_N."""
+        return len(self.monitor) - sum(self.monitor)
+
+    @property
+    def stale(self) -> bool:
+        """More than UPD_MONITOR_BAD of the last UPD_MONITOR_N checks not alike (of the checks so far, before there
+        are that many)."""
+        return self.bad > UPD_MONITOR_BAD
+
+    def feed(self, x: np.ndarray, peaks, start: int, lo: int, hi: int) -> int:
+        """The beats in peaks from sample lo up to hi of x, a window that starts at sample `start` of the recording,
+        each a beat not fed before and later than every one fed before: the usable ones are checked. How many were."""
+        pre, L, lag = sizes(self.fs)
+        x = np.asarray(x, np.float64)
+        p = np.sort(np.asarray(peaks, np.int64))
+        n = 0
+        for r in p[(p >= lo) & (p < hi)]:
+            t = (int(start) + int(r)) / self.fs
+            rr = None if self.prev_t is None else t - self.prev_t
+            a = int(r) - pre - lag
+            if (rr is not None and self.prev_rr is not None and UPD_FAST_RR < rr < UPD_SLOW_RR
+                    and abs(rr - self.prev_rr) < UPD_STEADY_RR and a >= 0 and a + L + 2 * lag <= len(x)):
+                self.monitor.append(bool(best_corr(x[a:a + L + 2 * lag][None, :], self.waveform)[0] >= ALIKE_C))
+                n += 1
+            if rr is not None:
+                self.prev_rr = rr
+            self.prev_t = t
+        return n

@@ -578,8 +578,9 @@ FAST_NARROW_LABEL = False
 # Windows the rate engine runs on, derived from the definitions above, not
 # chosen. 40 s holds a 30 s sustained run whole (40 - 2.5 > 30), and so also a
 # gap longer than 6 s and a 5-beat run at any rate a heart can hold. Latency is
-# the definition itself (30 s, or the gap) plus at most one stride; brady and
-# pause alerts wait 10 to 17.5 s more for the beat model check (BEAT_CHECK).
+# the definition itself (30 s, or the gap) plus at most one stride; brady,
+# pause and sustained tachycardia alerts wait 10 to 17.5 s more for the beat
+# model check (BEAT_CHECK, BEAT_CHECK_TACHY).
 RULES_WINDOW_SEC = 40.0
 RULES_STRIDE_SEC = 2.5
 
@@ -597,29 +598,102 @@ CONFIRMATION = {
     "fast_narrow": (1, 1),
 }
 
+# Window agreement before a pause or bradycardia alert (switch RATE_VOTE, off
+# until experiments/rate_vote_eval.py passes and the team agrees). The rate
+# engine runs its detector afresh on every 40 s window, every 2.5 s
+# (rate_engine.sliding_reports; RULES_WINDOW_SEC, RULES_STRIDE_SEC), so one gap
+# or slow run is read again in each window that holds it, each time from
+# another start. A real pause or slow rhythm is in the signal and is read
+# again; most false ones come from beats the detector missed
+# (experiments/rate_alert_why.py: 86% of the false rate alerts), and a miss
+# can depend on where the window began. With the switch on, a pause or
+# bradycardia episode starts only when its finding is in RATE_VOTE_RULE[0] of
+# the family's last RATE_VOTE_RULE[1] windows, as VF and AF need theirs
+# (above); a window that could not judge it agrees while a finding waits
+# (UNSURE sends). Asystole is never held. Ours: 3 of 4, so one window of four
+# may miss, and the alert goes out at least two strides (5 s) later than with
+# (1, 1). decision_layer.py ("Window agreement") has the rest.
+RATE_VOTE = False
+RATE_VOTE_RULE = (3, 4)
+
 # ------------------------------------------------------- beat model check
 # Before a brady or pause finding is sent, the beat model's beats in the same
 # 40 s window go through the rate engine's own rules (rules/beat_check.py,
 # DecisionLayer.on_beat_check). A brady finding is kept only if those beats
 # give a brady finding too; a pause only if they give a pause or an asystole.
-# Asystole is never held: it is sent when its window comes. Tachycardia and
-# the rest are not checked. Insertable cardiac monitors add a second look of
-# this kind before a pause alert is sent (Medtronic AccuRhythm AI, a cloud
-# filter of pause and AF alerts). The rule passed its bars, fixed before each
+# Asystole is never held: it is sent when its window comes. Tachycardia is
+# checked too with BEAT_CHECK_TACHY (below); the rest are not checked.
+# Insertable cardiac monitors add a second look of this kind before a pause
+# alert is sent (Medtronic AccuRhythm AI, a cloud filter of pause and AF
+# alerts). The rule passed its bars, fixed before each
 # run, twice: experiments/beat_check_eval.py and beat_check_more.py (300 new
 # Icentia11k patients: false alerts per 24 h 112.6 -> 94.8; EDB 25% fewer; no
 # true alarm lost on CinC 2015 or labelled alert lost on any source).
 BEAT_CHECK = True
+# The same check before a tachycardia finding, any of the family (over 100 bpm
+# held 17 beats, 150 or more, or 180 held 30 s): kept only if the beat model's
+# beats in the window give a tachycardia finding too; a window the beat model
+# did not cover whole keeps it (UNSURE sends). No threshold is new: the rate
+# engine's own rules run on the beat model's beats. Why: every false
+# tachycardia alert on the 300 new Icentia11k patients was beats counted on
+# top of the real ones, 39 T waves and 14 noise of 54
+# (experiments/tachy_false_why.py, ours). It passed its bars, fixed before the
+# run (experiments/tachy_check_eval.py, ours): false tachycardia alerts on
+# those patients 54 -> 9 in 341 h (3.81 -> 0.63 per 24 h), and none of the 64
+# true alerts matched without it lost (SHDB-AF, fast and real: 55; LTAFDB val:
+# 9). tachy_rules_eval.py's bar F (0.5 per 24 h) is still not met. Sustained
+# tachycardia alerts then wait 10 to 17.5 s more, as brady and pause alerts
+# do. Works only with BEAT_CHECK on.
+BEAT_CHECK_TACHY = True
 # The beats of a rate window are final once the beat window that starts in its
 # last 10 s has ended: 10 to 17.5 s after the rate window ends (beat windows
-# 20 s every 10 s, rate windows every 2.5 s). Brady and pause findings wait for
-# that. Derived, not chosen: a finding waits at most one beat window, then is
-# sent unchecked, so a stalled beat model never holds a rate alert back longer.
+# 20 s every 10 s, rate windows every 2.5 s). Brady, pause and (with
+# BEAT_CHECK_TACHY) tachycardia findings wait for that. Derived, not chosen: a
+# finding waits at most one beat window, then is sent unchecked, so a stalled
+# beat model never holds a rate alert back longer.
 BEAT_CHECK_MAX_WAIT_SEC = WINDOW_SEC["beat"]
 # Each beat is placed on the signal band-passed over this much either side of
 # it. Measured: the same band-pass as over the whole recording, to about 1e-14
 # (tests/test_beat_check.py), so the app places beats as the evaluation did.
 BEAT_CHECK_PAD_SEC = 3.0
+
+# ------------------------------------------------ second search for missed beats
+# Before a pause or a sustained or profound bradycardia is sent, the rate
+# engine searches its own window again for the patient's beat inside the long
+# intervals, with the patient's beat learnt next to each (rules/gap_search.py;
+# switch gap_search.GAP_SEARCH, off until experiments/gap_search_eval.py passes
+# its bars and the team approves). Loop recorders confirm a pause this way
+# before they keep it (Medtronic US 2021/0267528 A1; Passman et al., Heart
+# Rhythm 2017; Richards et al., PACE 2025: rules/gap_search.py). The search is
+# experiments/real_check.py's local check (judge_local), moved unchanged. Every
+# number below is a measurement setting, ours, kept as judge_local was tested
+# with it (experiments/real_check_eval.py, 7 Dec 2026), not a clinical line.
+#
+# The part of a gap read for activity, and searched: from this long after the
+# beat before (its T wave left out) to this long before the beat after (its P
+# wave left out); nothing is trimmed at a window's edge. Ours: the rate
+# engine's quiet-gap rule since it was written (rate_engine.long_gaps), the
+# same numbers as before, now named.
+GAP_TRIM_AFTER_SEC = 0.45
+GAP_TRIM_BEFORE_SEC = 0.25
+# The intervals searched for a brady finding: between two beats, longer than
+# this. Derived, not chosen: only intervals longer than 60 / 40 s can bring a
+# rate held 30 s under NOTIFY_BRADY_URGENT_BPM.
+GAP_BRADY_RR_SEC = 60.0 / NOTIFY_BRADY_URGENT_BPM
+# The patient's beat at a gap is matched twice: its shape (beat_match, 100 ms
+# either side of R) and its "wide span", from 100 ms before R to this long
+# after it, so the T wave counts too and a P wave, which no T wave follows, is
+# turned down. Ours: experiments/template_wct.WIDE_POST_SEC.
+GAP_WIDE_AFTER_SEC = 0.25
+# The wide span is the median of at least this many beats. Ours:
+# template_wct.wide_template's floor.
+GAP_WIDE_MIN_BEATS = 3
+# judge_local also learns the whole beat (to GAP_TRIM_AFTER_SEC after R), its
+# ends taken to zero over this, to add copies of it where it tests what it
+# could have seen (real_check.would_see). The app learns exactly as judge_local
+# learns, so a side that cannot give the whole beat is passed over there too;
+# the app does not use the whole beat otherwise. Ours.
+GAP_TAPER_SEC = 0.02
 
 # ShockableNet's operating threshold on P(shockable); an alert also needs
 # CONFIRMATION["vf"]. Chosen on full-day cross-validation with the per-window
