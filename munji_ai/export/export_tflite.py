@@ -96,6 +96,12 @@ SPECS = {
 }
 
 CONVERTER_PINS = "litert-torch==0.10.0 jax==0.11.2 jaxlib==0.11.2"
+BEAT_PATH_NOTE = ("Training filtered whole recordings with zero-phase filters. The app "
+                  "filters forward only, from a zero state at patch-on "
+                  "(inference.pipeline.causal_model_path): R peaks come about 8 ms later, "
+                  "well inside the beat masks, so nothing is corrected (beat model card). "
+                  "exports/beat_path_raw_golden.json checks the whole path from the raw "
+                  "signal: filters, gate frames, beat windows, beats (export/raw_golden.py).")
 CHUNK = 64          # beat windows per verification step: memory stays flat on 19,000 windows
 
 
@@ -528,9 +534,11 @@ def main(argv=None) -> int:
             "notch_hz": C.MAINS_HZ, "notch_q": C.NOTCH_Q, "notch": "IIR notch, zero-phase",
             "device_notch_hz": C.DEVICE_MAINS_HZ,
             "normalise": "(x - median(x)) / ((q75 - q25) / 1.349 + 1e-8), per window",
-            "note": "Training filtered whole recordings with zero-phase filters. The app "
-                    "must reproduce this on a rolling buffer; check it with raw-signal "
-                    "golden vectors before release. notch_hz is the training notch; the "
+            "note": (BEAT_PATH_NOTE if a.model in ("gate", "beat") else
+                     "Training filtered whole recordings with zero-phase filters. The app "
+                     "must reproduce this on a rolling buffer; check it with raw-signal "
+                     "golden vectors before release.")
+                    + " notch_hz is the training notch; the "
                     "app notches at device_notch_hz, the local grid (60 Hz in Saudi "
                     "Arabia), which differs inside the model band by under 0.06 dB "
                     "(tests/test_device_notch.py)."},
