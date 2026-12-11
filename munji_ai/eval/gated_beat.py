@@ -73,11 +73,21 @@ COMBINERS = ("mean", "min", "all")
 # trust.
 
 
-def gate_scores(X: np.ndarray, ckpt: Path, device: str = "cpu") -> np.ndarray:
+def gate_scores(X: np.ndarray, ckpt: Path, device: str = "cpu",
+                renormalize: bool = False) -> np.ndarray:
     """P(usable) for every 5 s sub-window of every beat window.
 
     Returns (n_windows, n_sub). Beat windows are an exact multiple of the
     quality window, so no padding or overlap is needed.
+
+    renormalize: normalise each 5 s piece by itself (median and IQR) before the
+    gate, as the gate learnt and as the app runs it (inference/pipeline.py,
+    exports/quality_gate.json). Off, the pieces keep the scale of the 20 s
+    window they were cut from, which is how every beat-path evaluation up to
+    6 December 2026 scored the gate; it stays the default so those results
+    reproduce. eval/gate_beat_windows.py measures how much the two differ.
+    Normalisation commutes with the 20 s normalisation, so renormalising a
+    piece of a normalised window equals normalising the raw piece.
     """
     from ..models.quality_gate import build
 
@@ -94,16 +104,27 @@ def gate_scores(X: np.ndarray, ckpt: Path, device: str = "cpu") -> np.ndarray:
     gate.load_state_dict(blob["state_dict"])
     gate.eval()
 
-    flat = torch.from_numpy(
-        X.reshape(n * n_sub, qlen).astype(np.float32))
+    pieces = X.reshape(n * n_sub, qlen)
     usable_idx = QUALITY_CLASSES.index("usable")
 
     out = []
     with torch.no_grad():
-        for (xb,) in DataLoader(TensorDataset(flat), batch_size=256):
+        for i in range(0, len(pieces), 256):      # a batch at a time: no full float64 copy
+            chunk = pieces[i:i + 256]
+            if renormalize:
+                chunk = normalize_rows(chunk)
+            xb = torch.from_numpy(np.asarray(chunk, dtype=np.float32))
             p = torch.softmax(gate(xb.to(device)), dim=-1)[:, usable_idx]
             out.append(p.cpu().numpy())
-    return np.concatenate(out).reshape(n, n_sub)
+    return (np.concatenate(out) if out else np.zeros(0, np.float32)).reshape(n, n_sub)
+
+
+def normalize_rows(W: np.ndarray, eps: float = 1e-8) -> np.ndarray:
+    """preprocess.normalize applied to every row, in one pass."""
+    W = np.asarray(W, dtype=np.float64)
+    med = np.median(W, axis=1, keepdims=True)
+    q75, q25 = np.percentile(W, [75, 25], axis=1, keepdims=True)
+    return (W - med) / ((q75 - q25) / 1.349 + eps)
 
 
 def combine(p_sub: np.ndarray, how: str, thr: float) -> np.ndarray:

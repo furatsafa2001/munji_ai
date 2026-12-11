@@ -4,6 +4,8 @@
     python -m munji_ai.eval.eval_beats_model --part nsrdb       # false alerts per day
     python -m munji_ai.eval.eval_beats_model --part runs        # the 547 VT runs
     python -m munji_ai.eval.eval_beats_model --part naming      # the beat rule's VF or VT guess
+    python -m munji_ai.eval.eval_beats_model --part icentia     # daily life, Icentia11k val
+    python -m munji_ai.eval.eval_beats_model --part icentia --max-patients 2 --records-per-patient 1
     python -m munji_ai.eval.eval_beats_model --part vt --no-gate
     python -m munji_ai.eval.eval_beats_model --part runs --oracle
 
@@ -46,6 +48,15 @@ naming  the beat rule's VF-or-VT guess (the alert's "beats_guess"; the name
         correct, "VF/VT" (no decision: what the app shows today, safe) and
         wrong (VF called VT or VT called VF: the one that matters). Naming
         should only be turned on if wrong is near zero.
+icentia daily life of older patients (docs/beat_rules_icentia.md, fixed
+        before the first run): Icentia11k validation patients, records the
+        beat cache did not read. Every beat finding of the decision layer
+        (NSVT, sustained run and its WCT alert, couplets, triplets, bigeminy,
+        trigeminy) from the model, matched in time with the same rules run on
+        the expert labels; false ones (model only) and missed ones per 24 h;
+        the PVC burden of each record, model against expert, by report tier.
+        The gate runs as the app runs it (each 5 s piece normalised by
+        itself, --gate-as-app), always for this part.
 
 ShockableNet does not run here, so rule 3 (no WCT while VF/VT is open) never
 applies: every WCT the beat path would raise is counted.
@@ -81,9 +92,11 @@ BEAT_BINS = ((3, 4), (5, 9), (10, 29), (30, 10 ** 9))
 class Labeller:
     """Beat masks and gate decisions for windows of one record."""
 
-    def __init__(self, beat_ckpt: Path | None, gate_ckpt: Path | None, gate: bool):
+    def __init__(self, beat_ckpt: Path | None, gate_ckpt: Path | None, gate: bool,
+                 renormalize: bool = False, quiet: bool = False):
         self.oracle = beat_ckpt is None
         self.gate_ckpt = gate_ckpt if gate else None
+        self.renormalize = renormalize           # gate_scores: each 5 s piece by itself (the app)
         if not self.oracle:
             import torch
 
@@ -96,9 +109,11 @@ class Labeller:
             self._torch = torch
             print(f"beat model  {beat_ckpt}  epoch {blob.get('epoch')}  "
                   f"val beat F1 {blob.get('val_beat_f1', float('nan')):.3f}")
-        print("gate        " + (f"{gate_ckpt}  P(usable) >= {C.GATE_MIN_P['morphology']} "
-                                f"({C.GATE_COMBINER} of 5 s sub-windows)"
-                                if self.gate_ckpt else "off: every window counts as usable"))
+        if not quiet:
+            print("gate        " + (f"{gate_ckpt}  P(usable) >= {C.GATE_MIN_P['morphology']} "
+                                    f"({C.GATE_COMBINER} of 5 s sub-windows"
+                                    + (", each normalised by itself as in the app)" if renormalize else ")")
+                                    if self.gate_ckpt else "off: every window counts as usable"))
 
     def run(self, rec, starts: list[int]):
         """(masks (n, WIN), usable (n,)) for windows starting at `starts`."""
@@ -128,7 +143,7 @@ class Labeller:
 
     def _gate(self, X):
         from .gated_beat import combine, gate_scores
-        p_sub = gate_scores(np.asarray(X, np.float32), self.gate_ckpt)
+        p_sub = gate_scores(np.asarray(X, np.float32), self.gate_ckpt, renormalize=self.renormalize)
         return combine(p_sub, C.GATE_COMBINER, C.GATE_MIN_P["morphology"])
 
 
@@ -137,13 +152,34 @@ def through_layer(rec, lab: Labeller, lo: int, hi: int):
     lo, hi = max(0, lo), min(len(rec.signal), hi)
     starts = list(range(lo, max(lo, hi - WIN) + 1, STRIDE)) if hi - lo >= WIN else []
     masks, usable = lab.run(rec, starts)
-    dl, alerts = DecisionLayer(), []
+    dl, alerts, events = DecisionLayer(), [], []
+    prev = _counted(dl)
     for s, m, u in zip(starts, masks, usable):
         t0 = s / rec.fs
         alerts += dl.on_beats(t0 + WIN / rec.fs, beats_from_mask(m, t0, rec.fs), usable=bool(u))
+        prev = _log_counted(dl, prev, t0 + WIN / rec.fs, events)
     dl.on_beats(hi / rec.fs + WIN / rec.fs, [], usable=False)    # closes an open run
+    _log_counted(dl, prev, hi / rec.fs, events)
     through_layer.last_masks = (starts, masks)
+    through_layer.last_events = events
     return dl, alerts, list(zip(starts, usable))
+
+
+COUNTED = (("couplet", "runs", "couplets"), ("triplet", "runs", "triplets"),
+           ("bigeminy", "patterns", "bigeminy"), ("trigeminy", "patterns", "trigeminy"))
+
+
+def _counted(dl) -> dict:
+    """The decision layer's count-only findings (read, never changed)."""
+    return {k: getattr(dl, attr)[key] for k, attr, key in COUNTED}
+
+
+def _log_counted(dl, prev: dict, t: float, events: list) -> dict:
+    """A finding counted during the call that ended at t gets time t (window end)."""
+    now = _counted(dl)
+    for k in now:
+        events += [(t, k)] * (now[k] - prev[k])
+    return now
 
 
 def beats_in(starts, masks, fs, t0: float, t1: float) -> list:
@@ -390,10 +426,196 @@ def part_naming(lab: Labeller, raw: Path, max_records: int, delay: float) -> Non
           "\ncovers them.")
 
 
+# --------------------------------------------------------------- icentia part
+# A finding of the model and one of the expert labels are the same finding when
+# they are of the same kind and this close. Count-only findings carry the end
+# of the window that counted them (windows end every 10 s), and the two label
+# sources may complete a pattern a beat apart, so two strides either way.
+# WCT and runs are timed to the beat; the same allowance keeps one rule.
+EVENT_TOL_SEC = 30.0
+EVENT_KINDS = ("NSVT", "sustained run", "WCT", "couplet", "triplet", "bigeminy", "trigeminy")
+TIERS = ("", "info", "warning", "critical")
+
+
+def icentia_records(names, per_patient: int, skip: int, max_patients: int = 0) -> list:
+    """[(patient, record)] for Icentia11k validation patients.
+
+    Each patient's records are put in the beat cache's order (windows.py: the
+    SHA-256 of SPLIT_SEED and the record name); the first `skip` are the ones
+    the cache read (MAX_RECORDS_PER_PATIENT["beat"]), so the next
+    `per_patient` were never used to train, select or tune anything.
+    """
+    import hashlib
+    ds = registry.get("icentia11k")
+    by_p = defaultdict(list)
+    for n in names:
+        p = _patient_id(ds, n)
+        if assign(p) == "val":
+            by_p[p].append(n)
+    pats = sorted(by_p)[:max_patients] if max_patients else sorted(by_p)
+    out = []
+    for p in pats:
+        recs = sorted(by_p[p], key=lambda r: hashlib.sha256(f"{C.SPLIT_SEED}:{r}".encode()).hexdigest())
+        out += [(p, r) for r in recs[skip:skip + per_patient]]
+    return out
+
+
+def findings(dl, alerts, events) -> list:
+    """Every beat finding of one pass as (time, kind)."""
+    out = [(a0, "NSVT") for a0, _, _, _ in dl.nsvt]
+    out += [(a0, "sustained run") for a0, _, _, _ in dl.long_runs]
+    out += [(a.t, "WCT") for a in alerts if a.kind == "WCT"]
+    out += list(events)
+    return sorted(out)
+
+
+def match_events(model, ref, tol: float = EVENT_TOL_SEC) -> dict:
+    """Per kind: (matched, model only, reference only), greedy one to one in time."""
+    out = {}
+    for k in EVENT_KINDS:
+        mt = sorted(t for t, kk in model if kk == k)
+        rt = sorted(t for t, kk in ref if kk == k)
+        used = [False] * len(rt)
+        hit = 0
+        for t in mt:
+            best, best_d = -1, tol + 1e-9
+            for j, r in enumerate(rt):
+                if not used[j] and abs(r - t) < best_d:
+                    best, best_d = j, abs(r - t)
+            if best >= 0:
+                used[best] = True
+                hit += 1
+        out[k] = (hit, len(mt) - hit, len(rt) - hit)
+    return out
+
+
+def burden_tier(b: float) -> str:
+    """decision_layer._burden_report's tier, from config.PVC_BURDEN."""
+    names = [k for k, v in C.PVC_BURDEN.items() if b >= v]
+    return names[-1] if names else ""
+
+
+def part_icentia(lab: Labeller, raw: Path, per_patient: int, skip: int, max_patients: int) -> None:
+    try:
+        names = list_records("icentia11k", raw)
+    except FileNotFoundError as e:
+        print(f"icentia11k: {e}")
+        return
+    plan = icentia_records(names, per_patient, skip, max_patients)
+    if not plan:
+        print("no Icentia11k validation records to read")
+        return
+    expert_all = Labeller(None, None, gate=False, quiet=True)
+    expert_gated = Labeller(None, lab.gate_ckpt, gate=lab.gate_ckpt is not None,
+                            renormalize=lab.renormalize, quiet=True)
+    print(f"Icentia11k validation: {len({p for p, _ in plan})} patients, {len(plan)} records "
+          f"({per_patient} per patient, after the {skip} the beat cache read)")
+    tot = defaultdict(float)
+    per_kind = {k: np.zeros(5, int) for k in EVENT_KINDS}     # model, expert gated, expert all, false, missed
+    lost = {k: 0 for k in EVENT_KINDS}
+    by_pat = defaultdict(lambda: defaultdict(float))
+    burden = []
+    t_start = time.time()
+    for i, (pid, name) in enumerate(plan):
+        try:
+            rec = load_record("icentia11k", name, raw)
+        except FileNotFoundError:
+            continue
+        if len(rec.beat_samples) < 2:
+            continue
+        lo, hi = int(rec.beat_samples.min()), int(rec.beat_samples.max()) + 1
+        hours = (hi - lo) / rec.fs / 3600.0
+        runs = {}
+        for tag, lb in (("model", lab), ("gated", expert_gated), ("all", expert_all)):
+            dl, alerts, used = through_layer(rec, lb, lo, hi)
+            runs[tag] = (dl, findings(dl, alerts, through_layer.last_events), used)
+        m_ev, g_ev, a_ev = runs["model"][1], runs["gated"][1], runs["all"][1]
+        mm, gg = match_events(m_ev, g_ev), match_events(g_ev, a_ev)
+        for k in EVENT_KINDS:
+            hit, false, missed = mm[k]
+            per_kind[k] += [hit + false, hit + missed, sum(1 for _, kk in a_ev if kk == k), false, missed]
+            lost[k] += gg[k][2]
+            by_pat[pid][k] += false
+        by_pat[pid]["hours"] += hours
+        tot["hours"] += hours
+        used = runs["model"][2]
+        tot["windows"] += len(used)
+        tot["refused"] += sum(not u for _, u in used)
+        for tag in ("model", "all"):
+            b = runs[tag][0].report()["beats"]
+            tot[f"{tag}_beats"] += sum(b.values())
+            tot[f"{tag}_pvc"] += b["PVC"]
+            tot[f"{tag}_pac"] += b["PAC"]
+        bm, ba = runs["model"][0].report()["beats"], runs["all"][0].report()["beats"]
+        nm, na = sum(bm.values()), sum(ba.values())
+        if nm >= C.PVC_BURDEN_MIN_BEATS and na >= C.PVC_BURDEN_MIN_BEATS:
+            burden.append((pid, name, bm["PVC"] / nm, ba["PVC"] / na))
+        el = time.time() - t_start
+        print(f"  {i + 1}/{len(plan)} {name}: {hours:.2f} h, findings model {len(m_ev)} expert {len(a_ev)}"
+              f"   {el / 60:.0f} min, about {el / (i + 1) * (len(plan) - i - 1) / 60:.0f} min left", flush=True)
+
+    days = tot["hours"] / 24.0
+    if not days:
+        print("nothing read")
+        return
+    pats = len(by_pat)
+    print(f"\nIcentia11k validation, {tot['hours']:.1f} h from {pats} patients; the gate refused "
+          f"{tot['refused'] / max(tot['windows'], 1):.1%} of beat windows (the app's way)")
+    print("expert: the same decision layer on the expert beat labels, over the windows the gate passed."
+          "\nfalse: the model's findings the expert labels do not give; missed: the reverse."
+          "\nlost to the gate: the expert's findings that need windows the gate refused.")
+    print(f"\n{'finding':<15}{'expert':>8}{'model':>7}{'matched':>9}{'false':>7}{'missed':>8}"
+          f"{'false/24h':>11}{'missed/24h':>12}{'lost to gate':>14}{'right':>7}")
+    for k in EVENT_KINDS:
+        mod, ref, _, false, missed = per_kind[k]
+        hit = mod - false
+        right = f"{hit / mod:.0%}" if mod else "-"
+        print(f"{k:<15}{ref:>8}{mod:>7}{hit:>9}{false:>7}{missed:>8}{false / days:>11.2f}"
+              f"{missed / days:>12.2f}{lost[k]:>14}{right:>7}")
+    print("right: the share of the model's findings the expert labels also give.")
+    print(f"\n{'per 24 h':<24}{'model':>9}{'expert':>9}")
+    print(f"{'PVC share of beats':<24}{tot['model_pvc'] / max(tot['model_beats'], 1):>9.2%}"
+          f"{tot['all_pvc'] / max(tot['all_beats'], 1):>9.2%}")
+    print(f"{'PACs per 24 h':<24}{tot['model_pac'] / days:>9.0f}{tot['all_pac'] / days:>9.0f}")
+
+    if burden:
+        print(f"\nPVC burden per record (about 70 min each, {len(burden)} records with "
+              f"{C.PVC_BURDEN_MIN_BEATS}+ beats), report tier: expert rows, model columns")
+        names_ = [t or "none" for t in TIERS]
+        print(f"  {'':<10}" + "".join(f"{n:>10}" for n in names_))
+        grid = np.zeros((4, 4), int)
+        for _, _, bm_, ba_ in burden:
+            grid[TIERS.index(burden_tier(ba_)), TIERS.index(burden_tier(bm_))] += 1
+        for r, n in enumerate(names_):
+            print(f"  {n:<10}" + "".join(f"{v:>10}" for v in grid[r]))
+        diff = np.array([bm_ - ba_ for _, _, bm_, ba_ in burden])
+        over = int(np.triu(grid, 1).sum())
+        under = int(np.tril(grid, -1).sum())
+        print(f"  model tier above the expert's: {over} records; below: {under}; "
+              f"burden difference model - expert: median {np.median(diff) * 100:+.2f}, "
+              f"10th to 90th pct {np.percentile(diff, 10) * 100:+.2f} to {np.percentile(diff, 90) * 100:+.2f} points")
+        worst = sorted(burden, key=lambda r: -abs(r[2] - r[3]))[:5]
+        print("  largest differences: " + "; ".join(
+            f"{r[1]} model {r[2]:.1%} expert {r[3]:.1%}" for r in worst))
+
+    ranked = sorted(by_pat.items(), key=lambda kv: -sum(kv[1][k] for k in EVENT_KINDS))
+    tot_false = sum(per_kind[k][3] for k in EVENT_KINDS)
+    if tot_false:
+        print(f"\nfalse findings by patient (all kinds, {tot_false} in all)")
+        for pid, v in ranked[:5]:
+            n = sum(v[k] for k in EVENT_KINDS)
+            if not n:
+                break
+            kinds = ", ".join(f"{k} {int(v[k])}" for k in EVENT_KINDS if v[k])
+            print(f"  {pid:<22}{int(n):>5}  ({v['hours']:.1f} h)  {kinds}")
+    print("\nNo bar (docs/beat_rules_icentia.md): read 'false/24h' and 'right' per finding, the WCT row"
+          "\nabove all (the only alert here); the rest go to the doctor's report.")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--part", choices=("vt", "nsrdb", "runs", "naming"), required=True)
+    ap.add_argument("--part", choices=("vt", "nsrdb", "runs", "naming", "icentia"), required=True)
     ap.add_argument("--naming-delay", type=float, default=NAMING_DELAY_SEC,
                     help="seconds into each episode the ShockableNet alert is placed")
     ap.add_argument("--beat-ckpt", type=Path, default=Path("checkpoints/beat_segmenter.pt"))
@@ -404,6 +626,12 @@ def main(argv=None) -> int:
     ap.add_argument("--raw", type=Path, default=C.RAW_DIR)
     ap.add_argument("--runs", type=Path, default=C.CACHE_DIR / "vt_runs.npz")
     ap.add_argument("--max-records", type=int, default=0, help="per dataset (0 = all)")
+    ap.add_argument("--gate-as-app", action="store_true",
+                    help="gate each 5 s piece normalised by itself, as the app (always on for icentia)")
+    ap.add_argument("--records-per-patient", type=int, default=3, help="icentia: records read per patient")
+    ap.add_argument("--skip-records", type=int, default=C.MAX_RECORDS_PER_PATIENT["beat"],
+                    help="icentia: records the beat cache read, skipped (cache order)")
+    ap.add_argument("--max-patients", type=int, default=0, help="icentia: first N patients (0 = all)")
     a = ap.parse_args(argv)
 
     use_gate = not a.no_gate and not a.oracle
@@ -413,7 +641,8 @@ def main(argv=None) -> int:
     if use_gate and not a.gate_ckpt.exists():
         print(f"no quality gate at {a.gate_ckpt}; use --no-gate to run without it")
         return 1
-    lab = Labeller(None if a.oracle else a.beat_ckpt, a.gate_ckpt, gate=use_gate)
+    lab = Labeller(None if a.oracle else a.beat_ckpt, a.gate_ckpt, gate=use_gate,
+                   renormalize=a.gate_as_app or a.part == "icentia")
     t0 = time.time()
     if a.part == "vt":
         part_vt(lab, a.raw, a.max_records)
@@ -421,6 +650,8 @@ def main(argv=None) -> int:
         part_nsrdb(lab, a.raw, a.max_records)
     elif a.part == "naming":
         part_naming(lab, a.raw, a.max_records, a.naming_delay)
+    elif a.part == "icentia":
+        part_icentia(lab, a.raw, a.records_per_patient, a.skip_records, a.max_patients)
     else:
         part_runs(lab, a.raw, a.runs)
     print(f"\n{time.time() - t0:.0f} s")
