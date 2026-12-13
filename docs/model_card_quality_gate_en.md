@@ -96,7 +96,7 @@ No number in this card comes from the test split; it is kept for the one end-to-
 All inputs pass through `munji_ai/data/preprocess.py`.
 
 1. **Resample to 250 Hz.** The carriers are recorded at 128 Hz (NSRDB, SVDB, LTAFDB) and 250 Hz (CUDB, VFDB); the patch records at 250 Hz.
-2. **Band-pass 0.5 to 40 Hz**, 4th-order Butterworth, zero-phase. The patch's MAX30003 applies the same band on chip.
+2. **Band-pass 0.5 to 40 Hz**, 4th-order Butterworth, zero-phase. The patch's MAX30003 also filters on chip; that it matches this band is still to be checked (§8).
 3. **Notch** at 50 Hz (Q 30), zero-phase. The app notches at 60 Hz, the Saudi grid; inside the model band the two differ by under 0.06 dB (`config.DEVICE_MAINS_HZ`, `tests/test_device_notch.py`).
 4. **Noise injection** (training data only, §2.2).
 5. **Robust normalisation, per 5 s window:** subtract the median, divide by the interquartile range / 1.349. A single motion spike barely moves this scale, which is the point; the cost is that the gate cannot see absolute size (§8).
@@ -161,6 +161,10 @@ All inputs pass through `munji_ai/data/preprocess.py`.
 | min | 87.5% | 0.843 | 0.859 |
 
 Under the mean, refused windows are worse than kept ones, which is what a gate is for. Under the minimum they are better: one bad second refuses nineteen good ones and throws away windows the beat model handled well, at 12.5% of coverage.
+
+On the current beat validation split (19,007 windows, beat model v3) the mean at 0.90 passes 98.1% of windows; macro F1 of the beat model is 0.908 on passed windows and 0.624 on refused ones (`eval/gate_beat_windows.py`).
+
+**Scored as the app runs it.** The app normalises each 5 s piece by itself, as the gate learnt. The beat-path evaluations before December 2026 cut the 20 s window, normalised as a whole, into four pieces and did not normalise them again. On the 19,007 beat validation windows the two ways decide 0.6% of windows differently at 0.90 and none at 0.60, and the median difference in a window's mean P(usable) is 0.001 (`eval/gate_beat_windows.py`). The figures in this card stand.
 
 ---
 
@@ -229,10 +233,16 @@ These come from the evaluations of the models that read the gate. They test the 
 | NSRDB, 18 healthy subjects, rate engine run without the gate (an upper bound) | 38 of 39 false rate alerts came from one hour of motion artifact, up to 10 mV, in record 16272: real artifact the gate has to face. How much of that hour the gate refuses is not reported separately | `docs/small_qrs.md` |
 | Tremor (real Parkinsonian tremor recordings, PhysioNet tremordb, also played 1.5 and 2 times faster, added to Icentia11k validation ECG at 24 to −6 dB) | the gate passed every window. The pictures show the QRS standing clear of the tremor waves, so passing them is right; an SNR set by RMS, as for NSTDB's broadband noise, does not say whether a narrowband tremor hides the QRS | `docs/tremor_stress.md`, bar G |
 | Ventricular fibrillation (real VF) | the gate refuses about 60% of VF windows: VF looks like poor signal. This is why it never silences ShockableNet | `docs/tremor_stress.md` |
+| Beat windows (beat validation split, 19,007 windows, beat model v3) | at 0.90 the gate refuses 1.9% of windows. They hold 2.0% of the beats and 3.5% of the beats the model misses; of the 103 windows with 3 or more missed beats it refuses 6. What it does catch is windows where beat labels go wrong: PVC F1 0.21 in refused windows, 0.92 in passed ones. INCART loses the most, 19.8% of its windows | `eval/gate_beat_windows.py` |
+| The noisy stretch of ltafdb:56 (from 40,880 s) where the beat model misses 6 beats in a window | P(usable) 0.935: passed | `eval/gate_beat_windows.py` |
+| Icentia11k daily life, 43 validation patients, 148 h of records the beat cache did not read | refused 4.0% of beat windows | `docs/beat_rules_icentia.md` |
+| The template comparator's bar C data, each 5 s piece normalised by itself as the app runs it (Icentia11k validation: 40 patients, 139.8 h; and 255 patients, 889 h) | the gate's decision changed in 1.02% and 0.85% of 20 s windows; the comparator's alerts were the same both ways (0 and 11), and bar C passes both ways. The comparator's figures stand | `experiments/gate_norm_comparator.py` |
 
 ### 7.5 On the phone
 
 `exports/quality_gate.tflite` agrees with PyTorch on all 2,040 validation windows: largest probability difference 1.13 × 10⁻⁶, no window crossing 0.90 or 0.60 differently (`exports/quality_gate.json`).
+
+From the raw signal: `exports/beat_path_raw_golden.json` (`munji_ai/export/raw_golden.py`) follows six 70 s signals through the app's path, the filters forward only from a zero state and each 5 s piece normalised by itself. TFLite and PyTorch give the same decision on every window; largest P(usable) difference 1.8 × 10⁻⁷.
 
 ---
 
@@ -240,8 +250,10 @@ These come from the evaluations of the models that read the gate. They test the 
 
 - **It sees shape, not size.** Normalisation removes absolute amplitude, so noise many times larger than any heartbeat can pass if its shape looks like ECG. Seen on Icentia11k (p00327): false WCT alerts before the comparator's size check. Size is checked by rules: the EC13 floor (0.15 mV), the small-signal notice (QRS under 0.5 mV), the comparator's size check. There is no single size check before every model yet.
 - **Trained on synthetic noise.** The labels come from NSTDB noise added to public recordings. Real patch noise (hydrogel drying over days of wear, a patch half off, movement of an elderly patient) is not in the training data, and no recording from the MUNJI patch exists yet.
+- **The chip's own filters are not yet checked against this path.** The MAX30003 filters on chip; whether its high-pass matches the band in §3 is open with the hardware engineer. If it does not, the phone's signal differs from the training signal.
 - **"Clean" means clean by the carrier's own standard.** The 30% of windows kept clean are labelled usable whatever artifact the original recording already had.
 - **Narrowband noise.** The SNR label fits broadband noise; for tremor it does not say whether the QRS is hidden (§7.4).
+- **Beats lost in noise get through.** The gate passes most beat windows where the beat model misses beats (it refuses 6 of 103 windows with 3 or more missed beats, §7.4), so those misses reach the rules.
 - **The strict line refuses usable signal.** At 0.90, 12.7% of single usable 5 s windows are refused (§7.1); for the beat model's 20 s windows the mean of four keeps 97.6% (§6). The rate rules use 0.60.
 - **Patients with ventricular arrhythmia lose the most signal.** On validation the strict line refuses 25.7% of CUDB's usable windows and the rhythm line 7.6% (§7.2); the three patients with the most refused usable windows are all CUDB (§7.3). VF/VT detection does not depend on the gate.
 - **Small validation for some sources:** NSRDB has 3 validation patients and VFDB none (§2.1).
@@ -262,6 +274,9 @@ These come from the evaluations of the models that read the gate. They test the 
 | `munji_ai/eval/model_card_facts.py` | The numbers in §2.1 and §7.1 to §7.3 |
 | `munji_ai/export/export_tflite.py` | TFLite export and parity check |
 | `exports/quality_gate.tflite`, `.json`, `_golden.json` | What the app runs, its contract, and its test vectors |
+| `munji_ai/export/raw_golden.py`, `exports/beat_path_raw_golden.json` | §7.5: the app's path from the raw signal |
+| `munji_ai/eval/gate_beat_windows.py` | §6, §7.4: the gate on beat windows |
+| `experiments/gate_norm_comparator.py` | §7.4: the comparator's data, normalised as the app runs it |
 | `munji_ai/config.py` | `QUALITY_CLASSES`, `GATE_MIN_P`, `GATE_COMBINER`, `NOISE_SNR_DB_RANGE` |
 
 ---

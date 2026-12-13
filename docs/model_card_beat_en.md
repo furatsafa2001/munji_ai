@@ -105,7 +105,7 @@ No number in this card comes from the test split.
 ## 3. Preprocessing
 
 1. **Resample to 250 Hz** (polyphase). The patch records at 250 Hz.
-2. **Band-pass 0.5 to 40 Hz**, 4th-order Butterworth, zero-phase; the MAX30003 applies the same band on chip.
+2. **Band-pass 0.5 to 40 Hz**, 4th-order Butterworth, zero-phase. The MAX30003 also filters on chip; that it matches this band is still to be checked (§8).
 3. **Notch** at 50 Hz (Q 30), zero-phase. The app notches at 60 Hz, the Saudi grid; inside the model band the two differ by under 0.06 dB (`tests/test_device_notch.py`).
 4. **Robust normalisation per 20 s window:** subtract the median, divide by the interquartile range / 1.349.
 5. **Inside the model:** a second input channel, the first difference of the signal divided by its largest absolute value, so neither channel dominates by size. Rate of change is what separates a narrow complex from a wide one.
@@ -166,7 +166,11 @@ A 1D U-Net with a ConvNeXt V2 encoder, after Kraft and Rumm (2026).
 4. **Overlapping windows:** a beat within 0.15 s of the one kept before it is the same beat (`config.BEAT_DEDUP_SEC`).
 5. **The gate first:** the model runs only on a window whose four 5 s gate windows have a mean P(usable) of 0.90 or more.
 
+**Touching regions of different classes are not joined either.** Joining them before step 2 (`experiments/merge_runs_eval.py`, December 2026) brought back 290 of the 1,075 beats the model misses (§7.10), 256 of them 0.5 mV or more, but beats 150 ms or more from any label rose from 16.15 to 16.23 an hour and false PVCs from 912 to 992. It failed the bar written before the run, so the steps stay as they are.
+
 `exports/beat_segmenter_golden.json` holds the expected masks and beats for 30 validation windows and 6 hand-made masks that test steps 2 and 3 alone.
+
+`exports/beat_path_raw_golden.json` (`munji_ai/export/raw_golden.py`) follows six 70 s signals from the raw samples through the app's path: the filters forward only from a zero state, the gate per 5 s, windows of 20 s every 10 s, steps 1 to 4. The TFLite models give the same windows and beats as PyTorch in all six.
 
 ---
 
@@ -246,6 +250,7 @@ One pattern explains the table: the model judges a beat against its neighbours. 
 |---|---|
 | Sustained VT, 30 s or more (CUDB, VFDB, 11 episodes, 10 patients) | the model sees 92 of 114 beats per minute but calls 96% of them N; the WCT rule fired on 0 of 11, with 0 false WCT alerts |
 | Healthy subjects (NSRDB, 18, 384 h) | 0 false WCT, NSVT, bigeminy or trigeminy; PVCs 0.01% of beats; worst hour 1.7%, under the 5% report line |
+| Daily life of older patients (Icentia11k validation, 43 patients, 148 h, records the beat cache did not read; `docs/beat_rules_icentia.md`) | No WCT or NSVT, false or true. Couplets: 50 against the expert's 36, 54% of them right (3.7 false per 24 h); bigeminy 3 of 7 right; trigeminy 13 of 18. PVC share 0.61% against 0.56%; burden tier the expert's in 126 of 127 records. PACs 1.5 times the expert's count. 25 of the 32 false findings come from 3 patients |
 | Wide beats that are not ventricular (whole validation records) | called PVC: MITDB 109 (LBBB) 0 of 2,492; 118 (RBBB) 1 of 2,262; INCART I70 (WPW) 1 of 1,666; I71 (WPW, AF, BBB) 5 of 1,670 |
 
 ### 7.7 Train against validation
@@ -274,6 +279,23 @@ Different data and labels. Kraft and Rumm trained on Icentia11k and their own da
 
 `exports/beat_segmenter.tflite` gives the same beats as PyTorch in all 19,007 validation windows (481,393 beats): largest probability difference 9.66 × 10⁻⁶, 3 of 95 million samples changed class with no effect on any beat, macro F1 0.8968 both (`exports/beat_segmenter.json`).
 
+### 7.10 The beats it misses
+
+Each validation beat counted once, in the window whose centre is nearest (`experiments/small_beat_probs.py`, December 2026). Size is the QRS peak to valley in mV before normalisation.
+
+| | |
+|---|---|
+| Beats missed | 1,075 of 347,293 (0.31%) |
+| Missed beats under 0.5 mV | 603 (56%) |
+| Patients whose patch-on QRS is under 0.5 mV (10 of 76) | miss 1.64% of their beats, against 0.16% at 0.5 mV or more |
+| Small missed beats the model sees (QRS probability 0.2 or more, or a region step 2 removed) | 64.2% |
+| Small missed beats with a QRS probability under 0.1 | 26% |
+| A movement in EDB e0112 (at 59 s) | called PAC, QRS probability 0.838 and 0.997: probability alone does not tell a movement from a beat |
+
+Two changes after the model were measured on this and not adopted:
+- **Joining touching classes** before step 2 failed its bar (§6).
+- **Searching the model's probabilities inside the gap before a pause or bradycardia alert** (`experiments/prob_search_eval.py`; 300 Icentia11k patients outside the training and validation data). The version that keeps only beats alike the patient's beats next to the gap lost no true alert, but took false alerts only from 91.68 to 88.58 a day, less than the rate engine's own gap search (87.81; built, off in this release). 82% of what the model sees inside false gaps is under the EC13 floor of 0.15 mV. The version without the likeness took them to 54.50 but lost true alerts, EDB e0112's bradycardia among them.
+
 ---
 
 ## 8. Known limitations
@@ -284,11 +306,15 @@ Different data and labels. Kraft and Rumm trained on Icentia11k and their own da
 - **PACs barely premature (under about 10%) with no visible P-wave change** cannot be told from sinus arrhythmia in one lead.
 - **Atrial flutter:** early conducted beats can be called PAC. The rhythm is named by RhythmNet, not by the PAC count.
 - **A clearly different premature beat inside bigeminy can be called PAC instead of PVC** (seen in one patient, ltafdb:56).
-- **In noisy signal the model misses beats.** Whether the gate refuses those windows was not checked yet.
+- **In noisy signal the model misses beats, and the gate passes most of those windows.** Of 103 validation windows with 3 or more missed beats the gate refuses 6; on ltafdb:56's noisy stretch P(usable) is 0.935 (`eval/gate_beat_windows.py`). Those missed beats reach the rules after the model.
+- **Counts on ordinary days run high.** On 148 h of Icentia11k validation the model counts 1.5 times the experts' PACs, and about half its couplets are not in the expert labels (§7.6). The report's PAC and couplet counts carry that error.
+- **Small beats are missed more.** Patients whose patch-on QRS is under 0.5 mV lose 1.64% of beats, ten times the rest, and a quarter of the small beats missed get a QRS probability under 0.1 (§7.10). Inside false pauses most of what the model sees is under the 0.15 mV floor, so no change after the model brings these beats back: the signal size is the limit.
+- **A movement can get a beat's probability** (EDB e0112, §7.10). Only likeness to the patient's own beats tells them apart.
 - **Labels from more leads.** LTAFDB's experts saw two leads and INCART's twelve; some differences they saw do not show in our one.
 - **Wide intervals:** PVC sensitivity 0.68 to 0.94 (76 validation patients).
 - **Epoch chosen on validation** gives a small edge; the end-to-end test decides.
 - **No recording from the MUNJI patch yet;** CM5 is not exactly any lead in the training data.
+- **The chip's own filters are not yet checked against this path.** The MAX30003 filters on chip; whether its high-pass matches the band in §3 is open with the hardware engineer. If it does not, the phone's signal differs from the training signal.
 - **Icentia11k is CC BY-NC-SA 4.0 (non-commercial).** The client must confirm its use or obtain a licence before commercial release.
 - **Not a clinical judgement.** Beat labels feed a doctor's report and a second check before rate alerts; a physician reads them.
 
@@ -301,10 +327,12 @@ Different data and labels. Kraft and Rumm trained on Icentia11k and their own da
 | `munji_ai/models/beat_segmenter.py` | Model, loss, class weights, `clean_mask` |
 | `munji_ai/train/train_beat.py` | Training, per-beat scoring, `mask_to_events` |
 | `munji_ai/data/windows.py`, `loader.py`, `registry.py` | Windows, masks, labels, sources |
-| `munji_ai/eval/compare_beat.py`, `beat_fit.py`, `run_lengths.py`, `ectopy_patterns.py`, `hard_patients.py`, `eval_beats_model.py` | §7 |
+| `munji_ai/eval/compare_beat.py`, `beat_fit.py`, `run_lengths.py`, `ectopy_patterns.py`, `hard_patients.py`, `eval_beats_model.py`, `gate_beat_windows.py` | §7, §8 |
 | `munji_ai/eval/model_card_facts.py` | §2.3 |
 | `munji_ai/rules/beat_check.py`, `decision/decision_layer.py` | What reads the beats |
 | `munji_ai/export/export_tflite.py`, `exports/beat_segmenter.*` | The phone's model, its contract and test vectors |
+| `munji_ai/export/raw_golden.py`, `exports/beat_path_raw_golden.json` | The app's path from the raw signal (§6) |
+| `experiments/small_beat_probs.py`, `merge_runs_eval.py`, `prob_search_eval.py`, `prob_search_noise_eval.py` | §6, §7.10 |
 | `munji_ai/config.py` | `BEAT_CLASSES`, `QRS_HALFWIDTH_MS`, `BEAT_MIN_REGION_MS`, `BEAT_DEDUP_SEC`, `PVC_BURDEN` |
 
 ---
