@@ -163,6 +163,26 @@ Added here, not in either paper, and labelled as ours:
     window's newest beats (rate_engine.guard_span), each beat once.
     rate_engine.sliding_reports does all this with the switch on; the app
     does the same, keeping the guard with the template. Off: nothing changes.
+  - EC13's must-count size in the size rule (MUST_COUNT, 13 Dec 2026; off
+    until experiments/must_count_eval.py passes its bars): a recovered beat
+    (search-back, stall rule, re-learning) of QRS_MUST_COUNT_MV (0.5 mV) or
+    more is never turned down by the size rule. ANSI/AAMI EC13:2002 (4.2.6.1)
+    asks a rate meter to count QRS complexes of 0.5 to 5 mV and not to respond
+    to 0.15 mV or less; it asks nothing of P waves (its only wave to reject is
+    the tall T wave, 4.1.2.1 c). The size rule is ours, there to keep P waves
+    out of a real pause, and a peaked P wave of 0.25 mV or more in II, III or
+    V1 is already the sign of right atrial enlargement (J Am Coll Cardiol
+    2009;53:992-1002, as quoted in ECG teaching tables), so under 0.5 mV the
+    rule stays as it is. Measured need (experiments/ltstdb_miss_why.py and
+    experiments/ltstdb_beat_why.py, 13 Dec 2026): the one true labelled pause
+    the app missed on LTSTDB (s30771, patch-on QRS 2.54 mV, 3.5 s) began with
+    a labelled beat of 0.73 mV that the size rule turned down (under half the
+    2.67 mV remembered) in 15 of the 16 windows holding it, threshold 1 in the
+    other; the gap the detector measured then began at the beat before and
+    held that beat, 0.99 mV peak to peak, so it was not quiet and no alert was
+    sent. The patient-size path (ref_amp_mv) already counts 0.5 mV or more
+    (sized_ok); this brings the same line to the path the app uses.
+    Off: nothing changes.
 
 The T-wave check is off (T_WAVE_CHECK = False). From 31 October a test line
 (`is_t = False`) left in by mistake turned it off while this page said it was
@@ -215,6 +235,7 @@ P_WAVE_CHECK = True            # ours, on since 6 Dec 2026: the patient's own P 
 SHAPE_CHECK = False            # ours, under test: recovered and remembered beats look like the QRS template (docstring)
 GAP_ANCHOR = False             # ours, under test: a recovered beat is half the beat before the gap or more (docstring)
 TEMPLATE_GUARD = False         # ours, under test: the template only while it still stands for the patient (docstring)
+MUST_COUNT = False             # ours, under test: a recovered beat of EC13's must-count size counts (docstring)
 
 # What detect_qrs(trace=...) records for a candidate, and the line behind each:
 #   accepted: normal / search-back / relearn      taken as a beat
@@ -472,8 +493,11 @@ def detect_qrs(x: np.ndarray, fs: int, min_amp_mv: float | None = None,
         del amp_mem[:-MEMORY_LEN], mem_at[:-MEMORY_LEN]
 
     def like_this_patient(c):
-        """A recovered beat must be at least half the patient's usual QRS, once the memory has its say."""
+        """A recovered beat must be at least half the patient's usual QRS, once the memory has its say; with
+        MUST_COUNT, one of EC13's must-count size (QRS_MUST_COUNT_MV) or more always is."""
         if not has_say():
+            return True
+        if MUST_COUNT and amp(c) >= QRS_MUST_COUNT_MV:
             return True
         return amp(c) >= AMP_RECOVER_FRACTION * float(np.median(amp_mem))
 
