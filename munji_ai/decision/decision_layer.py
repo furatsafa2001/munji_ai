@@ -19,7 +19,7 @@
     dl.set_baseline(wide=True, p_wide=0.93)   # once per patch, from the wide-baseline model
     alerts = dl.on_patch_template(t, qrs_mv)  # each patch-on template: its QRS size (mV)
     summary = dl.report()            # AF burden and counts for the doctor's PDF
-    saves = dl.take_recording_requests()   # ECG strips the app should keep
+    saves = dl.take_recording_requests()   # ECG strips the app should keep (emergencies, SVT, ectopy examples)
 
 Why a separate layer
 --------------------
@@ -31,7 +31,9 @@ once-per-episode, and the daily AF burden. It holds no learned parameters, so
 every behaviour can be read, tested and defended.
 
 This is the reference implementation. The app runs the same logic in Dart;
-tests/test_decision_layer.py is the behaviour both must match.
+tests/test_decision_layer.py is the behaviour both must match, with
+tests/test_alert_routing.py for who is told, the example strips and the time
+analysed (13 December 2026).
 
 Rules, and where each comes from
 --------------------------------
@@ -101,6 +103,19 @@ Rate rules (rate engine)
     the critical tiers when not held 30 s) is graded and counted for the
     doctor's report, never sent. On a healthy NSRDB day those tiers produced about 90
     warnings: the rate really does cross 50 asleep and 110 walking.
+
+    Who is told (the client's choice, 13 December 2026; config,
+    CAREGIVER_IN_APP_ONLY). Every cardiac alert reaches the patient and is
+    listed in the caregiver's app; each carries evidence "caregiver":
+    "notify" (push and SMS to the caregiver too) or "in_app" (listed only).
+    Pause and sustained bradycardia are "in_app", and the patient's
+    notification of them adds the symptom advice (evidence "advice":
+    "symptoms": if you feel dizzy or faint, call your doctor or emergency
+    services). Every emergency (asystole, profound bradycardia, VF/VT, WCT)
+    and every other alert is "notify". An escalation within an episode (pause
+    to asystole, sustained to profound bradycardia) is a new alert with its own
+    route, so the caregiver is notified the moment it becomes an emergency.
+    Device notices name their own audience instead ("audience").
 
     The engine holds each finding over its run (beats, 30 s, or the gap), so
     one window is confirmed (config.CONFIRMATION, (1, 1)). Findings are
@@ -303,13 +318,31 @@ Beats (BeatSegmenter, every beat window)
     Bigeminy (N PVC) and trigeminy (N N PVC), report only: an episode once the
     unit repeats 3 times in a row; a PAC or a gap breaks it.
 
+    For the doctor's report (the client's choice, 13 December 2026; how the
+    report shows them: docs/alerts.md). The counts are shown as they are, each
+    kind with one example strip a day: an isolated PVC, a couplet, a triplet,
+    an NSVT, a bigeminy and a trigeminy episode, a PAC (the first of each kind
+    each day, report()["ectopy_examples"]). No technician reviews them, as
+    ambulatory monitoring services do, so the doctor checks them by eye.
+    report()["analysis_hours"] gives the time analysed and the time lost to
+    poor signal, lead-off and missing samples (each rate window adds one
+    stride of signal, 2.5 s; each beat window one beat stride, 10 s).
+
 ECG saving
-    Every emergency alert (VF/VT, asystole, WCT) and every SVT alert
-    (fast_narrow) adds a request to keep the ECG from 30 s before to 30 s
-    after it (take_recording_requests). The app does the saving. For SVT the
-    doctor needs the strip to confirm it, and the 30 s before hold the start:
-    the alert comes 15 to 23 s into an abrupt run (synthetic SVT at 155 to
-    220 bpm, tests/test_fast_narrow_tracker.py).
+    Every emergency alert (VF/VT, asystole, profound bradycardia, WCT) and
+    every SVT alert (fast_narrow) adds a request to keep the ECG from 30 s
+    before to 30 s after it (take_recording_requests). The app does the
+    saving, from a buffer of at least config.ECG_KEEP_MIN_SEC (a brady alert
+    is decided up to 20 s after its window, for the beat model check). For SVT
+    the doctor needs the strip to confirm it, and the 30 s before hold the
+    start: the alert comes 15 to 23 s into an abrupt run (synthetic SVT at 155
+    to 220 bpm, tests/test_fast_narrow_tracker.py). For profound bradycardia
+    (13 December 2026) the strip lets the doctor tell a real block from beats
+    the detector missed.
+
+    One example strip per kind of ectopic beat finding per day (Beats, below):
+    10 s from 2 s before the finding's first beat (config.EXAMPLE_STRIP_SEC,
+    EXAMPLE_STRIP_LEAD_SEC), reason "example:<kind>", for the doctor's report.
 
 Naming VF or VT (off: config.VFVT_NAMING_ENABLED)
     Each positive ShockableNet window can carry P(VT) from the namer
@@ -364,17 +397,18 @@ The client's list (MUNJI AI Abnormalities, CM5) and what this layer does
     Suspected AV block                           out of scope (agreed); a slow rate alerts
     Normal sinus rhythm                          the baseline; no alert
     Sinus bradycardia / tachycardia              doctor's report (rate tiers)
-    Extreme bradycardia                          below 40 held 30 s: warning; 30 or less: critical
+    Extreme bradycardia                          below 40 held 30 s: warning (caregiver in app,
+                                                 symptom advice); 30 or less: critical
     Extreme tachycardia                          180 or more held 30 s: warning
-    Sinus pause / long pause                     more than 3 s: warning
+    Sinus pause / long pause                     more than 3 s: warning (caregiver in app, symptom advice)
     Asystole                                     more than 6 s, leads on: critical
     AF, suspected atrial flutter                 "AF/AFL": warning
     SVT                                          "fast_narrow": warning; "WCT" if the baseline is wide
     VT                                           "VF/VT" (ShockableNet, fast) or "WCT" (slow): critical
     VF                                           "VF/VT": critical
     Wide-complex tachycardia                     "WCT" (possible VT): critical
-    PVCs, couplets / triplets, bigeminy /        doctor's report
-      trigeminy, PACs
+    PVCs, couplets / triplets, bigeminy /        doctor's report, with one example strip of each
+      trigeminy, PACs                            a day
     Artifact                                     the quality gate, the size check, "check the patch",
                                                  the small-signal and poor-signal notices
 """
@@ -446,7 +480,8 @@ class RecordingRequest:
 
 
 # Alerts that ask for the ECG around them to be kept.
-RECORD_ON = ("VF/VT", "VF", "VT", "asystole", "WCT", "fast_narrow")
+RECORD_ON = ("VF/VT", "VF", "VT", "asystole", "profound_bradycardia", "WCT", "fast_narrow")
+EXAMPLE_KINDS = ("PVC", "couplet", "triplet", "NSVT", "bigeminy", "trigeminy", "PAC")
 
 
 def beats_from_mask(mask, t_start: float, fs: int = C.TARGET_FS) -> list:
@@ -558,6 +593,12 @@ class DecisionLayer:
         self._vt_last_true = -np.inf
         self._vt_source = None                # what opened the WCT episode
         self.recording_requests: list = []
+        self.ectopy_examples: list = []         # (kind, first beat, last beat, start, end), one per kind a day
+        self._examples_kept: set = set()        # (day, kind)
+        self.rate_windows = 0                   # every rate window seen (on_rate)
+        self.rate_windows_analysed = 0          # ... gate-accepted, leads not off, no samples missing
+        self.beat_windows = 0                   # every beat window seen (on_beats)
+        self.beat_windows_analysed = 0          # ... the gate passed at the morphology line
         self._recordings_taken = 0
         # fast narrow rhythm: every event the tracker sent, and what became of it
         self.fast_narrow_log: list = []       # (t, kind, outcome, info)
@@ -739,12 +780,14 @@ class DecisionLayer:
 
     def _rate_notices(self, t: float, usable: bool, lead_off, complete: bool) -> list:
         """The technical side of a rate window: its counts and the poor-signal notice."""
+        self.rate_windows += 1
         if not complete:
             self.no_data_windows += 1
         elif lead_off is True:
             self.lead_off_windows += 1
         poor = complete and lead_off is not True and not usable
         self.poor_signal_windows += int(poor)
+        self.rate_windows_analysed += int(complete and lead_off is not True and usable)
         if self._poor.step(poor):
             return [Alert(t, "poor_signal", "info", "device",
                           "the heart signal is unclear; heart-rate, AF, WCT and SVT alerts are "
@@ -989,6 +1032,8 @@ class DecisionLayer:
         (config.GATE_MIN_P["morphology"]).
         """
         self._last_beats_call = t
+        self.beat_windows += 1
+        self.beat_windows_analysed += int(bool(usable))
         incoming = sorted((float(bt), str(c)) for bt, c in beats)
         for bt, c in incoming:                              # for naming only
             if bt > self._last_raw_t + C.BEAT_DEDUP_SEC:
@@ -1161,22 +1206,31 @@ class DecisionLayer:
             self._run.append(bt)
         else:
             self._close_run()
+        if c == "PAC":
+            self._example("PAC", bt, bt)
         self._pattern_step(c)
 
     def _close_run(self) -> None:
         run, self._run = self._run, []
-        if len(run) == 2:
+        if len(run) == 1:
+            self._example("PVC", run[0], run[0])
+        elif len(run) == 2:
             self.runs["couplets"] += 1
+            self._example("couplet", run[0], run[-1])
         elif len(run) == 3:
             self.runs["triplets"] += 1
+            self._example("triplet", run[0], run[-1])
         if len(run) < C.VT_MIN_BEATS:
             return
         dur = run[-1] - run[0]
         bpm = 60.0 * (len(run) - 1) / dur if dur > 0 else float("inf")
         if bpm <= C.VT_MIN_BPM:
             return
-        (self.nsvt if dur < C.VT_SUSTAINED_SEC else self.long_runs).append(
-            (run[0], run[-1], len(run), bpm))
+        if dur < C.VT_SUSTAINED_SEC:
+            self.nsvt.append((run[0], run[-1], len(run), bpm))
+            self._example("NSVT", run[0], run[-1])
+        else:
+            self.long_runs.append((run[0], run[-1], len(run), bpm))
 
     def _pattern_step(self, c: str) -> None:
         if c == "PVC":
@@ -1192,6 +1246,9 @@ class DecisionLayer:
                     self._cycles[name] = 0
                 if self._cycles[name] == C.ECTOPY_PATTERN_MIN_CYCLES:
                     self.patterns[name] += 1
+                    k = (normals + 1) * C.ECTOPY_PATTERN_MIN_CYCLES     # the beats of those cycles, this PVC last
+                    first = self._beats[-k][0] if len(self._beats) >= k else self._beats[0][0]
+                    self._example(name, first, self._beats[-1][0])
             self._since_v = 0
         elif c == "N":
             self._since_v += 1
@@ -1317,6 +1374,9 @@ class DecisionLayer:
                 "long_vt_runs": list(self.long_runs),
                 "bigeminy_episodes": self.patterns["bigeminy"],
                 "trigeminy_episodes": self.patterns["trigeminy"],
+                "ectopy_examples": [dict(zip(("kind", "first_beat", "last_beat", "start", "end"), e))
+                                    for e in self.ectopy_examples],
+                "analysis_hours": self._analysis_hours(),
                 "recording_requests": [(r.t, r.start, r.end, r.reason, r.shadow_name)
                                        for r in self.recording_requests],
                 "fast_narrow": self._fast_narrow_report(),
@@ -1351,6 +1411,26 @@ class DecisionLayer:
             peak = {"t": t, "burden": b, "beats": n, "tier": tier(b)}
         return {"peak_hour": peak, "daily": daily}
 
+    def _example(self, kind: str, first: float, last: float) -> None:
+        """The first finding of this kind each day: one example strip for the doctor's report (ECG saving)."""
+        key = (int(first // C.PVC_BURDEN_DAILY_SEC), kind)
+        if key in self._examples_kept:
+            return
+        self._examples_kept.add(key)
+        start = first - C.EXAMPLE_STRIP_LEAD_SEC
+        end = start + C.EXAMPLE_STRIP_SEC
+        self.recording_requests.append(RecordingRequest(last, start, end, f"example:{kind}"))
+        self.ectopy_examples.append((kind, first, last, start, end))
+
+    def _analysis_hours(self) -> dict:
+        """Hours of signal: each rate window adds one stride (2.5 s), each beat window one beat stride (10 s)."""
+        r, b = C.RULES_STRIDE_SEC / 3600.0, C.WINDOW_STRIDE_SEC["beat"] / 3600.0
+        return {"rate": {"monitored": self.rate_windows * r, "analysed": self.rate_windows_analysed * r,
+                         "poor_signal": self.poor_signal_windows * r, "lead_off": self.lead_off_windows * r,
+                         "no_data": self.no_data_windows * r},
+                "beats": {"analysed": self.beat_windows_analysed * b,
+                          "poor_signal": (self.beat_windows - self.beat_windows_analysed) * b}}
+
     def _keep_ecg(self, t: float, reason: str, shadow_name: str | None = None) -> RecordingRequest:
         req = RecordingRequest(t, t - C.ECG_SAVE_BEFORE_SEC, t + C.ECG_SAVE_AFTER_SEC,
                                reason, shadow_name)
@@ -1362,6 +1442,10 @@ class DecisionLayer:
             if a.kind in RECORD_ON:
                 req = self._keep_ecg(a.t, a.kind, a.evidence.get("shadow_name"))
                 a.evidence["save_ecg"] = {"start": req.start, "end": req.end}
+            if a.source != "device":                      # who is told (Rate rules); notices name their audience
+                a.evidence["caregiver"] = "in_app" if a.kind in C.CAREGIVER_IN_APP_ONLY else "notify"
+                if a.kind in C.SYMPTOM_ADVICE_KINDS:
+                    a.evidence["advice"] = "symptoms"
         self.alerts.extend(out)
         return out
 

@@ -217,12 +217,32 @@ BEAT_DEDUP_SEC = 0.15
 # are checked with it (experiments/fast_narrow_template.py --template-update).
 TEMPLATE_UPDATE = False
 
-# ECG saved around an emergency alert (VF/VT, asystole, sustained VT) and the
-# SVT alert (fast_narrow): the decision layer asks, the app saves. Team decision
-# to auto-save a short strip around these events so the doctor sees what
-# triggered the alert; for SVT, the client's request (26 November 2026).
+# ECG saved around an emergency alert (VF/VT, asystole, profound bradycardia,
+# sustained VT) and the SVT alert (fast_narrow): the decision layer asks, the app
+# saves. Team decision to auto-save a short strip around these events so the
+# doctor sees what triggered the alert; for SVT, the client's request (26
+# November 2026); for profound bradycardia, the team's (13 December 2026): it is
+# an emergency like the others, and the strip lets the doctor tell a real block
+# from beats the detector missed, the cause of 86% of the false rate alerts
+# (experiments/rate_alert_why.py). A brady alert is decided up to
+# BEAT_CHECK_MAX_WAIT_SEC after its window (the beat model check), so its strip
+# can start up to 50 s before the request: the app keeps at least
+# ECG_KEEP_MIN_SEC of signal.
 ECG_SAVE_BEFORE_SEC = 30.0
 ECG_SAVE_AFTER_SEC = 30.0
+# One example strip of each kind of ectopic beat finding (PVC, couplet,
+# triplet, NSVT, bigeminy, trigeminy, PAC) per day, for the doctor's report (the
+# client's choice, 13 December 2026: counts as they are, each with an example
+# the doctor checks by eye, since no technician reviews them; docs/alerts.md).
+# 10 s, the length of a standard 12-lead ECG's rhythm strip; starting 2 s before
+# the finding's first beat, so the beats before it and its onset show. Ours.
+EXAMPLE_STRIP_SEC = 10.0
+EXAMPLE_STRIP_LEAD_SEC = 2.0
+# The signal the app keeps, so any strip asked for can still be saved: an NSVT
+# just under VT_SUSTAINED_SEC (30 s) is seen in a beat window that ends up to a
+# beat window (20 s) later, so its example starts about 52 s before the request.
+# Derived, rounded up.
+ECG_KEEP_MIN_SEC = 60.0
 
 # Naming a ShockableNet alert VF or VT. The name comes from the signal: P(VT)
 # of each positive ShockableNet window, from ten published measures and a
@@ -566,6 +586,32 @@ NOTIFY_SUSTAIN_SEC = 30.0
 NOTIFY_BRADY_URGENT_BPM = 40       # strictly below, held NOTIFY_SUSTAIN_SEC
 NOTIFY_BRADY_EMERGENT_BPM = 30     # at or below, held NOTIFY_SUSTAIN_SEC
 NOTIFY_TACHY_URGENT_BPM = 180      # at or above, held NOTIFY_SUSTAIN_SEC
+
+# Who is told (the client's choice, 13 December 2026). Every cardiac alert
+# reaches the patient's phone and is listed in the caregiver's app, and the
+# caregiver is notified too (push and SMS) for every one but these warnings,
+# which the caregiver only sees in the app (evidence "caregiver": "in_app"):
+CAREGIVER_IN_APP_ONLY = ("pause", "sustained_bradycardia")
+# The patient's notification of these adds the advice (evidence "advice":
+# "symptoms"; the app holds the text in each language): "If you feel dizzy or
+# faint, call your doctor or emergency services."
+SYMPTOM_ADVICE_KINDS = ("pause", "sustained_bradycardia")
+# Why. The emergencies (asystole, profound bradycardia, VF/VT, WCT) still
+# notify the caregiver at once. In the ISHNE-HRS 2017 consensus's example of
+# notification criteria for ambulatory telemetry (Ann Noninvasive Electrocardiol
+# 2017;22:e12447, Table 6), only prolonged asystole and sustained regular
+# wide-complex tachycardia of 160 bpm or more are emergencies; pauses of 4 s or
+# more and symptomatic sustained bradycardia of 30 bpm or less go to the
+# physician within 24 h; the service calls the patient only in an emergency,
+# and the table names no call to the family. The consensus recommends that each
+# practice set its own criteria, and the client set ours. Those services have a
+# technician review each event first; MUNJI has none, and most of its false
+# rate alerts are pauses, asystole and slow rates (300 new Icentia11k patients,
+# 9 Dec 2026: absence 48.0, bradycardia 41.5, tachycardia 2.3 false alerts per
+# 24 h). Symptoms raise the urgency in those criteria and in the 2018 ESC
+# syncope guidelines (a symptomatic pause over 3 s), hence the advice.
+# Sustained tachycardia (180 held 30 s), AF/AFL and SVT were not in the
+# client's question: they notify the caregiver as before.
 
 # The rate engine's own "fast narrow" (SVT) label rests on the QRS width
 # estimate, which failed against hand-measured QRS on the QT Database: mean
