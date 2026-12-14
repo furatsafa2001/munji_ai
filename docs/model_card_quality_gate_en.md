@@ -101,6 +101,8 @@ All inputs pass through `munji_ai/data/preprocess.py`.
 4. **Noise injection** (training data only, §2.2).
 5. **Robust normalisation, per 5 s window:** subtract the median, divide by the interquartile range / 1.349. A single motion spike barely moves this scale, which is the point; the cost is that the gate cannot see absolute size (§8).
 
+In the app the band-pass and the notch are the same response, run on the stream (`munji_ai/inference/pipeline.py`, `app_model_path`): forward over the samples as they come, and each 0.5 s block filtered back once the 4 s after it have arrived. A sample is final 4 to 4.5 s after it arrives, so each 5 s piece is scored that long after its last sample (§7.5).
+
 ---
 
 ## 4. Architecture
@@ -242,7 +244,7 @@ These come from the evaluations of the models that read the gate. They test the 
 
 `exports/quality_gate.tflite` agrees with PyTorch on all 2,040 validation windows: largest probability difference 1.13 × 10⁻⁶, no window crossing 0.90 or 0.60 differently (`exports/quality_gate.json`).
 
-From the raw signal: `exports/beat_path_raw_golden.json` (`munji_ai/export/raw_golden.py`) follows six 70 s signals through the app's path, the filters forward only from a zero state and each 5 s piece normalised by itself. TFLite and PyTorch give the same decision on every window; largest P(usable) difference 1.8 × 10⁻⁷.
+From the raw signal: `exports/beat_path_raw_golden.json` (`munji_ai/export/raw_golden.py`) follows six 70 s signals through the app's path: the app's filter (§3; `StreamFilter` runs it as a port does) and each 5 s piece normalised by itself. The comparison of TFLite with PyTorch on these six signals is still to run (`python -m munji_ai.export.raw_golden --tflite`). The gate was trained and measured on the training filter; on real recordings with the app's filter it is measured with the end-to-end reference, still to come.
 
 ---
 
@@ -250,7 +252,7 @@ From the raw signal: `exports/beat_path_raw_golden.json` (`munji_ai/export/raw_g
 
 - **It sees shape, not size.** Normalisation removes absolute amplitude, so noise many times larger than any heartbeat can pass if its shape looks like ECG. Seen on Icentia11k (p00327): false WCT alerts before the comparator's size check. Size is checked by rules: the EC13 floor (0.15 mV), the small-signal notice (QRS under 0.5 mV), the comparator's size check. There is no single size check before every model yet.
 - **Trained on synthetic noise.** The labels come from NSTDB noise added to public recordings. Real patch noise (hydrogel drying over days of wear, a patch half off, movement of an elderly patient) is not in the training data, and no recording from the MUNJI patch exists yet.
-- **The chip's own filters are not yet checked against this path.** The MAX30003 filters on chip; whether its high-pass matches the band in §3 is open with the hardware engineer. If it does not, the phone's signal differs from the training signal.
+- **The chip's own filters are not settled.** The MAX30003 has a digital high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a capacitor: about 0.35 Hz with the reference design's 1 µF; the patch's own value is not yet known. Its effect on the gate is not measured; at that setting RhythmNet's alerts changed (`experiments/filter_window_eval.py`). The recommendation is 0.05 Hz or lower (AHA/ACC/HRS, Kligfield et al. 2007); this is with the hardware engineer.
 - **"Clean" means clean by the carrier's own standard.** The 30% of windows kept clean are labelled usable whatever artifact the original recording already had.
 - **Narrowband noise.** The SNR label fits broadband noise; for tremor it does not say whether the QRS is hidden (§7.4).
 - **Beats lost in noise get through.** The gate passes most beat windows where the beat model misses beats (it refuses 6 of 103 windows with 3 or more missed beats, §7.4), so those misses reach the rules.
@@ -290,3 +292,4 @@ From the raw signal: `exports/beat_path_raw_golden.json` (`munji_ai/export/raw_g
 5. LTAFDB: https://physionet.org/content/ltafdb/1.0.0/
 6. CUDB: https://physionet.org/content/cudb/1.0.0/
 7. VFDB: https://physionet.org/content/vfdb/1.0.0/
+8. Kligfield P, Gettes LS, Bailey JJ, et al. Recommendations for the standardization and interpretation of the electrocardiogram: part I. *Circulation.* 2007;115(10):1306–1324. https://doi.org/10.1161/CIRCULATIONAHA.106.180200 — low-frequency cutoff 0.05 Hz, or up to 0.67 Hz for linear digital filters with zero phase distortion.

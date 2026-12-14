@@ -110,7 +110,7 @@ No number in this card comes from the test split.
 4. **Robust normalisation per 20 s window:** subtract the median, divide by the interquartile range / 1.349.
 5. **Inside the model:** a second input channel, the first difference of the signal divided by its largest absolute value, so neither channel dominates by size. Rate of change is what separates a narrow complex from a wide one.
 
-**On the phone the filters are causal.** Measured against the zero-phase training path (`inference/pipeline.py`, 487 matched peaks): R peaks move by a median +8 ms with a 4 ms spread, against a 50 ms mask half-width. No offset correction is needed.
+**On the phone the filter is the training filter's own response, run on the stream** (`inference/pipeline.py`, `app_model_path`): forward over the samples as they come, and each 0.5 s block filtered back once the 4 s after it have arrived, so a sample is final 4 to 4.5 s after it arrives. On a synthetic ECG it stays within 10 µV of the same filter run over the whole recording, after the first 30 s (`tests/test_windowed_path.py`). Being zero-phase, it does not move R peaks; a filter run forward only moved them by a median +8 ms (487 matched peaks). Its effect on the beat model on real recordings is measured with the end-to-end reference, still to come.
 
 ---
 
@@ -170,7 +170,7 @@ A 1D U-Net with a ConvNeXt V2 encoder, after Kraft and Rumm (2026).
 
 `exports/beat_segmenter_golden.json` holds the expected masks and beats for 30 validation windows and 6 hand-made masks that test steps 2 and 3 alone.
 
-`exports/beat_path_raw_golden.json` (`munji_ai/export/raw_golden.py`) follows six 70 s signals from the raw samples through the app's path: the filters forward only from a zero state, the gate per 5 s, windows of 20 s every 10 s, steps 1 to 4. The TFLite models give the same windows and beats as PyTorch in all six.
+`exports/beat_path_raw_golden.json` (`munji_ai/export/raw_golden.py`) follows six 70 s signals from the raw samples through the app's path: the app's filter (§3; `StreamFilter` runs it as a port does), the gate per 5 s, windows of 20 s every 10 s, steps 1 to 4. The comparison of the TFLite models with PyTorch on these six signals is still to run (`python -m munji_ai.export.raw_golden --tflite`).
 
 ---
 
@@ -314,7 +314,7 @@ Two changes after the model were measured on this and not adopted:
 - **Wide intervals:** PVC sensitivity 0.68 to 0.94 (76 validation patients).
 - **Epoch chosen on validation** gives a small edge; the end-to-end test decides.
 - **No recording from the MUNJI patch yet;** CM5 is not exactly any lead in the training data.
-- **The chip's own filters are not yet checked against this path.** The MAX30003 filters on chip; whether its high-pass matches the band in §3 is open with the hardware engineer. If it does not, the phone's signal differs from the training signal.
+- **The chip's own filters are not settled.** The MAX30003 has a digital high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a capacitor: about 0.35 Hz with the reference design's 1 µF; the patch's own value is not yet known. Its effect on the beat model is not measured; at that setting RhythmNet's alerts changed (`experiments/filter_window_eval.py`). The recommendation is 0.05 Hz or lower (AHA/ACC/HRS, Kligfield et al. 2007); this is with the hardware engineer.
 - **Icentia11k is CC BY-NC-SA 4.0 (non-commercial).** The client must confirm its use or obtain a licence before commercial release.
 - **Not a clinical judgement.** Beat labels feed a doctor's report and a second check before rate alerts; a physician reads them.
 
@@ -354,3 +354,4 @@ Two changes after the model were measured on this and not adopted:
 8. LTAFDB: https://physionet.org/content/ltafdb/1.0.0/
 9. INCART: https://physionet.org/content/incartdb/1.0.0/
 10. MITDB: https://physionet.org/content/mitdb/1.0.0/
+11. Kligfield P, Gettes LS, Bailey JJ, et al. Recommendations for the standardization and interpretation of the electrocardiogram: part I. *Circulation.* 2007;115(10):1306–1324. https://doi.org/10.1161/CIRCULATIONAHA.106.180200 — low-frequency cutoff 0.05 Hz, or up to 0.67 Hz for linear digital filters with zero phase distortion.

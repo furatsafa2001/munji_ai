@@ -4,7 +4,7 @@
 |---|---|
 | **Model** | `munji_ai/models/rhythm_net.py` |
 | **Task** | Classify 30-second windows of single-lead ambulatory ECG as normal sinus rhythm, atrial fibrillation, or other rhythm |
-| **Version** | 1.0 · October 2026 |
+| **Version** | 1.0 · December 2026 (checkpoint epoch 24) |
 | **Repository** | `github.com/furatsafa2001/munji_ai` |
 | **Author** | Safa Khan, AI team |
 | **Organisation** | مؤسسة عبدالرحمن المعشي لهندسة البرمجيات (Abdulrahman Al-Maashi Software Engineering Est.) |
@@ -18,13 +18,13 @@ one stage of five, and covers one of the twenty by name.
 
 | Stage | Conditions | Status |
 |---|---|---|
-| 1. Signal quality gate | noise, lead-off | written, not trained |
-| 2. Rate engine | bradycardia, tachycardia, extreme brady/tachy, pause, asystole, SVT, wide-complex tachycardia | **written and tested** |
-| 3a. **Rhythm classifier — this model** | **atrial fibrillation** (atrial flutter folded in) | **trained and evaluated** |
-| 3b. Beat classifier | PVC, PAC, couplets, bigeminy, trigeminy | written, not trained |
-| 3c. Shockable detector | VF, rapid VT | trained and evaluated |
-| 4. ST/T trend | ST elevation, ST depression, T-wave inversion | not built |
-| 5. Decision layer | combine, grade, route the alert | not built |
+| 1. Signal quality gate | noise, lead-off | trained and evaluated |
+| 2. Rate engine | bradycardia, tachycardia, extreme brady/tachy, pause, asystole | written and tested |
+| 3a. **Rhythm classifier — this model** | **atrial fibrillation** (atrial flutter folded in) | **trained, evaluated, exported** |
+| 3b. Beat classifier | PVC, PAC, couplets, bigeminy, trigeminy | trained and evaluated |
+| 3c. Shockable detector | VF, rapid VT | trained, evaluated, exported |
+| 4. ST/T trend | ST elevation, ST depression, T-wave inversion | out of scope, agreed with the client (one lead) |
+| 5. Decision layer | combine, grade, route the alert; SVT and wide-complex tachycardia | built and tested |
 
 ### What this model is asked for, and what it delivers
 
@@ -32,7 +32,9 @@ The specification names three conditions that a rhythm classifier might carry:
 atrial fibrillation, atrial flutter, and SVT. It delivers one of them cleanly,
 and the reasons for the other two are measured rather than assumed.
 
-**Atrial fibrillation — delivered.** Sensitivity 0.920, specificity 0.973.
+**Atrial fibrillation — delivered.** Sensitivity 0.927, specificity 0.970 per
+window, cross-validated (§6.1); 180 of 187 episodes of 6 minutes or more
+caught on whole recordings (§6.4).
 
 **Atrial flutter — folded into the AF label, not separate.** `windows.py` maps
 the AFL annotation onto AF rather than OTHER, which is a decision taken before
@@ -46,12 +48,10 @@ that report.** That must be stated wherever the output is shown.
 produced 5 training windows. The reason is arithmetic: a 30-second window
 needs 21 continuous seconds of one rhythm to carry its label at
 `RHYTHM_PURITY = 0.7`, and SVT runs are far shorter — a dedicated PSVT study
-excluded 51 of its own patients for episodes under 10 seconds. SVT is instead
-handled by the rate engine, where `FAST_NARROW_BPM = 150` and
-`NARROW_QRS_MS = 120` define it as a rule: fast rate with a narrow complex.
-Those constants were already in `config.py` before this attempt, which is the
-clearest statement that the architecture never intended SVT to be a learned
-class.
+excluded 51 of its own patients for episodes under 10 seconds. SVT is handled
+outside this model, by the decision layer's fast-narrow tracker
+(`munji_ai/rules/fast_narrow.py`, `docs/fast_narrow_rhythm.md`): a sudden,
+fast, regular rhythm whose beats keep the patient's own shape.
 
 **The OTHER class carries everything else.** It is not a diagnosis. It means
 "a rhythm that is neither sinus nor fibrillation", and the app must present it
@@ -66,9 +66,9 @@ often paroxysmal, and a clinic ECG therefore misses it. Continuous monitoring
 is the only way to catch it, which is what this model is for.
 
 It does **not** detect ischaemia, infarction, valve disease, heart failure, or
-conduction block. It does not replace clinical judgement. Its output is a flag
-for a caregiver, confirmed over about a minute of signal before anyone is
-contacted.
+conduction block. It does not replace clinical judgement. Its output becomes an
+"AF/AFL" alert only when 4 of the last 6 windows reach the threshold (§5.5):
+at least 75 seconds of signal, and at most one alert a day.
 
 ---
 
@@ -161,9 +161,23 @@ this is a property of the source rather than a choice.
 1. **Resample to 250 Hz.** Native rates span 128 to 360 Hz.
 2. **Band-pass 0.5 – 40 Hz**, 4th-order Butterworth, zero-phase, so R-peak
    timing is preserved.
-3. **Robust normalisation** per window: subtract the median, divide by the
+3. **Notch at 50 Hz** (Q 30), zero-phase, for mains interference.
+4. **Robust normalisation** per window: subtract the median, divide by the
    interquartile range. Scale-free, and a single motion spike barely moves it.
-4. **Window extraction** as in §2.3.
+5. **Window extraction** as in §2.3.
+
+**In the app the filter is the same response, run on the stream**
+(`munji_ai/inference/pipeline.py`, `app_model_path`; `exports/rhythm_net.json`,
+"preprocessing"). The band-pass and the notch run forward over the samples as
+they come, and each 0.5 s block is filtered back once the 4 s after it have
+arrived. A sample is final 4 to 4.5 s after it arrives, so each window is
+scored that long after its last sample. The notch is at 60 Hz, the Saudi grid;
+inside the band it differs from the 50 Hz one by under 0.06 dB
+(`tests/test_device_notch.py`). With this filter RhythmNet's alerts were the
+same as with the training filter: 180 of 187 AF episodes of 6 minutes or more,
+and 2 false AF alerts on NSRDB (`experiments/filter_window_eval.py`).
+Filtering forward only gave 175 of 187 and 14 false AF alerts
+(`experiments/filter_path_eval.py`).
 
 The signal quality gate runs upstream in deployment at `GATE_MIN_P["rhythm"]
 = 0.60`, which is deliberately more permissive than the 0.90 the beat
@@ -273,21 +287,38 @@ affects which epoch was kept.
 ### 5.4 Validation protocol
 
 Five-fold cross-validation, folds grouped by patient, over the pooled train and
-validation splits: **17,421 windows from 6,617 patients**. Each patient is
-predicted exactly once by a model that never saw them. The test split has not
-been read.
+validation splits: **16,263 windows from 6,564 patients** (NSR 8,675, AF 4,975,
+OTHER 2,613). Each patient is predicted exactly once by a model that never saw
+them. The test split has not been read. §6.1 to §6.3 and §6.5 come from these
+folds' out-of-fold file (`experiments/rhythm_card_numbers.py`); §6.4 from the
+same folds' models on whole recordings.
 
-Two seeds were run. Macro F1 came out identical to three decimal places
-(0.925 and 0.925), and no metric moved by more than 0.005. With 6,617 patients
-the seed-to-seed variation is negligible, unlike the shockable detector at 199
-patients where it reached ±0.012.
+Seed-to-seed variation was measured once, on an earlier run with 6,617
+patients: macro F1 came out 0.925 with both seeds, and no metric moved by more
+than 0.005, against ±0.012 for the shockable detector at 199 patients. It was
+not measured again on these folds.
 
-### 5.5 Confirmation rule
+### 5.5 Operating point and confirmation rule
 
-`CONFIRMATION["af"] = (2, 3)`: two positive windows among any three
-consecutive before an alert. At a 15-second stride that is about a minute of
-sustained AF — deliberate, since paroxysmal AF matters over months and a single
-noisy window must never raise an alarm.
+A window counts as AF when P(AF) is 0.60 or more, and an alert needs 4 AF
+windows among the last 6 (`CONFIRMATION["af"] = (4, 6)`; the decision layer's
+`af_threshold`; both are written into `exports/rhythm_net.json`, "decision").
+At a 15-second stride, four windows span at least 75 seconds of signal. A
+single noisy window never raises an alarm.
+
+One alert per episode, and at most one a day (the decision layer's
+`af_realert_s`): AF is a warning, not an emergency, and repeated alerts for a
+known rhythm teach people to stop reading them. Every AF window still counts
+towards the AF burden in the doctor's report. Windows the quality gate refuses
+count neither way.
+
+The point was chosen on whole recordings, each scored end to end by the fold
+model that held its patient out: NSRDB, and the first 25 of the 70 LTAFDB
+recordings (594 h). On all 70 (1,645 h) it gives 180 of 187 AF episodes of
+6 minutes or more caught, with 0.11 false alerts per day on NSRDB (§6.4).
+Six minutes is the length of
+device-detected atrial tachyarrhythmia that the ASSERT study related to stroke
+risk (episodes of atrial rate above 190 bpm lasting more than 6 minutes).
 
 ---
 
@@ -299,12 +330,17 @@ Out-of-fold: every window scored by a model that did not train on its patient.
 
 | Metric | 5-fold mean ± sd | Pooled OOF |
 |---|---|---|
-| AF sensitivity | 0.926 ± 0.033 | 0.920 |
-| AF specificity | 0.970 ± 0.009 | 0.973 |
-| Macro F1 (NSR, AF) | 0.923 ± 0.007 | 0.925 |
-| Macro F1 (all three) | — | **0.859** |
-| ROC AUC (AF) | 0.982 ± 0.007 | 0.979 |
-| Average precision | — | 0.968 |
+| AF sensitivity | 0.930 ± 0.027 | 0.927 |
+| AF specificity | 0.970 ± 0.006 | 0.970 |
+| Macro F1 (NSR, AF) | 0.916 ± 0.012 | 0.915 |
+| Macro F1 (all three) | — | **0.837** |
+| ROC AUC (AF) | 0.987 ± 0.007 | 0.987 |
+| Average precision | — | 0.978 |
+
+These take each window's most probable class, as the cross-validation scores
+its folds. AF sensitivity ranged from 0.883 to 0.958 across the five folds. At
+the operating point, P(AF) 0.60 or more (§5.5), the pooled AF sensitivity is
+0.899, the specificity 0.981 and the positive predictive value 0.955.
 
 Two macro F1 figures appear because they measure different things. The
 selection metric covers NSR and AF, which is what chose the epoch. The
@@ -315,60 +351,54 @@ performance.
 
 | Class | Sensitivity | Specificity | Precision | F1 | Support |
 |---|---|---|---|---|---|
-| NSR | 0.934 | 0.901 | 0.921 | 0.928 | 1,702 |
-| AF | 0.956 | 0.979 | 0.949 | 0.952 | 899 |
-| OTHER | 0.710 | 0.958 | 0.758 | 0.733 | 480 |
+| NSR | 0.896 | 0.892 | 0.905 | 0.901 | 8,675 |
+| AF | 0.927 | 0.970 | 0.932 | 0.929 | 4,975 |
+| OTHER | 0.695 | 0.934 | 0.667 | 0.681 | 2,613 |
 
-*(single-split validation figures; the cross-validated confusion matrix is in §6.3)*
+*(pooled out of fold, from the matrix of §6.3; three-class accuracy 0.873)*
 
-### 6.3 Pooled confusion matrix, 6,617 patients
+### 6.3 Pooled confusion matrix, 6,564 patients
 
 | true ↓ / predicted → | NSR | AF | OTHER |
 |---|---|---|---|
-| **NSR** | 8,793 | 220 | 367 |
-| **AF** | 234 | 5,038 | 142 |
-| **OTHER** | 740 | 134 | 1,753 |
+| **NSR** | 7,776 | 218 | 681 |
+| **AF** | 139 | 4,611 | 225 |
+| **OTHER** | 677 | 121 | 1,815 |
 
-The OTHER row is where the weakness sits: 740 windows of abnormal rhythm were
-called normal, against 134 called AF. That ratio — confusion with normal far
+The OTHER row is where the weakness sits: 677 windows of abnormal rhythm were
+called normal, against 121 called AF. That ratio — confusion with normal far
 more than with AF — is exactly what the CinC 2017 entries reported. One wrote
 that the class "is mistaken for AF and even more for Normal", and that the
 network "struggles to generalise the Other class, maybe the intra-class
 variability is too impacting". OTHER is not one rhythm; it is every rhythm that
 is neither of the other two.
 
-### 6.4 Episode level, after confirmation
+### 6.4 Alerts on whole recordings, at the operating point
 
 | | |
 |---|---|
-| Episodes caught | 285 |
-| Episodes missed | 39 |
-| Episode sensitivity | 0.880 |
-| False alarms | 25 |
+| AF episodes of 6 minutes or more caught (LTAFDB, 70 recordings, 1,645 h) | 180 of 187 |
+| False alerts per day on NSRDB (screened healthy sinus rhythm) | 0.11 |
 
-**This metric needed fixing before it meant anything.** It first read 0.417
-while window-level AF sensitivity was 0.956. The cause was the data, not the
-model: the rule needs three consecutive windows, and most records here are
-shorter than that — CinC 2017 gives one 30-second recording per subject, which
-is one window, and Icentia segments give about two. Every episode in a record
-too short to confirm counted as missed no matter how well it was classified.
-
-Records that cannot support the rule are now excluded and the exclusion is
-reported, which is the published convention: short single-recording sets are
-scored per recording, long-term sets with marked episode boundaries are scored
-per episode, and clinical studies that do both report them separately. A
-deployed patch records continuously, so every real episode spans many windows;
-the exclusion is an artefact of evaluating on archives.
+A patient experiences alerts, not windows, and only whole recordings measure
+them: the windows of §6.1 to §6.3 come from the cache, capped per patient. Here
+every 30 s window of each recording is scored at the deployment stride, then
+the rule of §5.5 is applied (`munji_ai/eval/af_alarm_rate.py`; the recordings
+and hours: `experiments/af_episodes_why.py`). Each recording
+is scored by the fold model that held its patient out, so only train and val
+patients are used; the test split is not read. Episodes are matched EC57-style:
+an episode is caught when an alert fires while it runs. No quality gate is
+applied, so the false-alert figure is an upper bound.
 
 ### 6.5 Per patient
 
-Of 6,617 patients, 6,333 contributed fewer than five windows and are excluded
+Of 6,564 patients, 6,334 contributed fewer than five windows and are excluded
 from the per-patient view — a one-window record scores 0.0 or 1.0 and ranks as
 noise. They are covered by the window-level figures.
 
-Of the 284 patients with five or more windows, 18 have an error rate above
-0.20. All are from Icentia11k and LTAFDB: long recordings from real patients,
-where a single difficult stretch can dominate.
+Of the 230 patients with five or more windows, 29 have an error rate above
+0.20: 17 from Icentia11k, 10 from LTAFDB and 2 from NSRDB. All are long
+recordings, where a single difficult stretch can dominate.
 
 ### 6.6 Comparison with published work
 
@@ -380,19 +410,29 @@ same class definitions.
 | Challenge winner (2017) | — | — | — | 0.826 |
 | Philips (Rubin et al.) | 0.90 | 0.80 | 0.70 | 0.800 |
 | MCNN-BLSTM (2022) | — | — | — | 0.846 |
-| **RhythmNet** | **0.928** | **0.952** | **0.733** | **0.859** |
+| **RhythmNet** | **0.901** | **0.929** | **0.681** | **0.837** |
 
 The comparison is indicative, not exact: our validation pool mixes CinC 2017
 with Icentia, LTAFDB and NSRDB rather than being CinC alone, and the class
-balance differs. The pattern holds regardless — strong on the two named
-classes, and OTHER in line with Philips at 0.70.
+balance differs. The pattern is the same: strong on the two named classes, and
+OTHER close to Philips's 0.70. The mean, 0.837, lies between the 2017 winner's
+0.826 and the 0.846 of MCNN-BLSTM (2022).
+
+### 6.7 The model the app runs
+
+The app runs `exports/rhythm_net.tflite`, exported from checkpoint epoch 24 on
+26 October 2026. On 2,957 validation windows it gives PyTorch's scores to within
+1.2 × 10⁻⁶, and no window lands on the other side of 0.60: sensitivity 0.924
+and specificity 0.991 from both (`exports/rhythm_net.json`, "verification").
+`exports/rhythm_net_golden.json` holds windows with their expected scores, for
+the app's own test.
 
 ---
 
 ## 7. Known limitations
 
 **OTHER is a bucket, not a diagnosis.** It holds atrial flutter, SVT,
-bradycardia, block and ectopy together. At 0.710 sensitivity it is the weakest
+bradycardia, block and ectopy together. At 0.695 sensitivity it is the weakest
 output and must be presented as "a rhythm to review", never as a named
 condition.
 
@@ -400,8 +440,18 @@ condition.
 source is not enough to separate it. Wherever the AF output is shown, this has
 to be said.
 
-**SVT is not here.** It is the rate engine's, by design and by measurement
-(§0).
+**SVT is not here.** The decision layer's fast-narrow tracker handles it, by
+design and by measurement (§0).
+
+**The patch chip's own filters are not settled.** The MAX30003 has a digital
+high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a
+capacitor. With the digital one off and the analog one at about 0.35 Hz (1 µF,
+the reference design's value; the patch's own is not yet known), RhythmNet's
+alerts changed: 178 of 187 AF episodes of 6 minutes or more, and 34 false AF
+alerts on NSRDB against 2 (`experiments/filter_window_eval.py`, reported, not
+judged). We recommend an analog high-pass of 0.05 Hz or lower, the
+low-frequency limit of the AHA/ACC/HRS recommendations (Kligfield et al. 2007),
+about 10 µF by the datasheet's formula. This is with the hardware engineer.
 
 **Training AF prevalence is unrealistic.** AF is 32% of training windows and
 near zero in a home monitor. At field prevalence the same specificity produces
@@ -429,7 +479,11 @@ should be acted on by a person.
 | `munji_ai/train/train_rhythm.py` | Training, episode-level reporting |
 | `munji_ai/train/cross_validate.py` | Patient-grouped k-fold |
 | `munji_ai/eval/plot_eval.py` | Confusion, ROC/PR, score distribution, per patient |
-| `munji_ai/rules/rate_engine.py` | Rate conditions including SVT |
+| `munji_ai/eval/af_alarm_rate.py` | Alerts on whole recordings: false alerts per day, AF episodes (§6.4) |
+| `munji_ai/decision/decision_layer.py` | The AF alert: threshold, 4 of 6, one a day, burden (§5.5) |
+| `exports/rhythm_net.tflite`, `.json`, `_golden.json` | The model the app runs, its settings and checks (§6.7) |
+| `munji_ai/rules/rate_engine.py` | Rate conditions |
+| `munji_ai/rules/fast_narrow.py` | SVT, outside this model |
 | `munji_ai/data/registry.py` | Dataset definitions, `label_file` mechanism |
 | `munji_ai/data/loader.py` | Annotation parsing, per-record labels |
 | `munji_ai/config.py` | All thresholds |
@@ -451,3 +505,5 @@ should be acted on by a person.
 11. NSRDB — https://physionet.org/content/nsrdb/1.0.0/
 12. MITDB — https://physionet.org/content/mitdb/1.0.0/
 13. AFDB — https://physionet.org/content/afdb/1.0.0/
+14. Healey JS, Connolly SJ, Gold MR, et al. Subclinical atrial fibrillation and the risk of stroke. *N Engl J Med.* 2012;366(2):120–129. https://doi.org/10.1056/NEJMoa1105575 — ASSERT: device-detected atrial tachyarrhythmia over 6 minutes. Correction: *N Engl J Med.* 2016;374(10):998.
+15. Kligfield P, Gettes LS, Bailey JJ, et al. Recommendations for the standardization and interpretation of the electrocardiogram: part I. *Circulation.* 2007;115(10):1306–1324. https://doi.org/10.1161/CIRCULATIONAHA.106.180200 — low-frequency cutoff 0.05 Hz, or up to 0.67 Hz for linear digital filters with zero phase distortion.

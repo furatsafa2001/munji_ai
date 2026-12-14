@@ -110,5 +110,9 @@ expert couplet was lost to the gate.
 - **Three patients carry most false findings.** Whether those are model
   errors or label noise is not known; pictures of their windows
   (`eval/hard_patients.py`) would tell.
-- **Open, for a decision with the numbers:** how the report shows couplet,
-  bigeminy and PAC counts (as they are, marked as estimates, or held back).
+- **Decided with these numbers (the client agreed on 13 December 2026):**
+  couplet, bigeminy and PAC counts are shown as they are, like every other
+  kind, with one example strip of each kind a day, the line "Automated
+  analysis, not reviewed by a technician. Please confirm on the example
+  strips." above the section, and these results as its known limits
+  (`docs/alerts.md`, "The doctor's report: ectopic beats").
