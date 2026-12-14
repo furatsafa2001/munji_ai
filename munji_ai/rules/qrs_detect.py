@@ -163,8 +163,8 @@ Added here, not in either paper, and labelled as ours:
     window's newest beats (rate_engine.guard_span), each beat once.
     rate_engine.sliding_reports does all this with the switch on; the app
     does the same, keeping the guard with the template. Off: nothing changes.
-  - EC13's must-count size in the size rule (MUST_COUNT, 13 Dec 2026; off
-    until experiments/must_count_eval.py passes its bars): a recovered beat
+  - EC13's must-count size in the size rule (MUST_COUNT, 13 Dec 2026; off:
+    it failed its bars on 14 Dec 2026, docs/must_count.md): a recovered beat
     (search-back, stall rule, re-learning) of QRS_MUST_COUNT_MV (0.5 mV) or
     more is never turned down by the size rule. ANSI/AAMI EC13:2002 (4.2.6.1)
     asks a rate meter to count QRS complexes of 0.5 to 5 mV and not to respond
@@ -182,6 +182,11 @@ Added here, not in either paper, and labelled as ours:
     held that beat, 0.99 mV peak to peak, so it was not quiet and no alert was
     sent. The patient-size path (ref_amp_mv) already counts 0.5 mV or more
     (sized_ok); this brings the same line to the path the app uses.
+    The run (experiments/must_count_eval.py, 14 Dec 2026) failed bars B, D,
+    F and J: one more false asystole alarm on CinC 2015 (14 to 15 of 88), a
+    REAL bradycardia alert lost on Icentia11k (p02915_s00), LTSTDB's false
+    alerts 2.10 to 2.23 per 24 h, and 3 of 168 synthetic sinus bradycardia
+    streams each losing an alert. s30771's pause was missed with it on too.
     Off: nothing changes.
 
 The T-wave check is off (T_WAVE_CHECK = False). From 31 October a test line
@@ -235,7 +240,7 @@ P_WAVE_CHECK = True            # ours, on since 6 Dec 2026: the patient's own P 
 SHAPE_CHECK = False            # ours, under test: recovered and remembered beats look like the QRS template (docstring)
 GAP_ANCHOR = False             # ours, under test: a recovered beat is half the beat before the gap or more (docstring)
 TEMPLATE_GUARD = False         # ours, under test: the template only while it still stands for the patient (docstring)
-MUST_COUNT = False             # ours, under test: a recovered beat of EC13's must-count size counts (docstring)
+MUST_COUNT = False             # ours, off: failed its bars on 14 Dec 2026 (docs/must_count.md)
 
 # What detect_qrs(trace=...) records for a candidate, and the line behind each:
 #   accepted: normal / search-back / relearn      taken as a beat

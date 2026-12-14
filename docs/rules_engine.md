@@ -72,6 +72,7 @@ Ours, labelled as such, each with the measurement that required it:
 | T-wave check needs 360 ms AND half the running RR (the paper: OR) | above 167 bpm every beat was slope-tested; AF at 170-210 bpm counted at 63-71%, most true tachycardia alarms on CinC 2015 missed |
 | patient QRS-size memory (median of 8 sinus-like beats; recovered beats must be at least half of it; re-learning that finds none keeps the old levels) | the published stall rule counted P waves of 0.20-0.30 mV in ventricular standstill, so asystole read as a normal rate |
 | (not adopted) the size known from patch-on (`ref_amp_mv`): the memory starts from the patient's QRS on the patch-on template, and a beat under 0.5 mV (EC13 must-count) must be at least half of it | aimed at paced beats lost after a large one and at a window of P waves only (0.20-0.30 mV) reading 60 bpm. Failed its bar on 30 Nov: false alerts fell (NSRDB 2.44 to 0.38, Icentia11k 110.6 to 61.1 per 24 h) but 9 of 13 caught alerts were lost on Icentia11k. The app does not pass it. `docs/patient_qrs_size.md` |
+| (not adopted) EC13's must-count size in the size rule (`qrs_detect.MUST_COUNT`): a recovered beat of 0.5 mV or more is never turned down by the size rule | aimed at LTSTDB s30771's missed true pause, which began right after a beat under half the patient's. Failed its bars on 14 Dec: one more false asystole alarm on CinC 2015, a REAL bradycardia alert lost on Icentia11k, LTSTDB's false alerts 2.10 to 2.23 per 24 h, 3 of 168 synthetic bradycardia streams each losing an alert; s30771's pause missed with it too. Off. `docs/must_count.md` |
 
 **The T-wave check is off** (`qrs_detect.T_WAVE_CHECK = False`). A stray test
 line turned it off on 31 October while this page said it was on. Turned back
@@ -93,6 +94,15 @@ recommends over 0.5 mV) beats, P waves and noise are hard to tell apart. On 20
 Icentia11k patients, the 5 under it raised 84 of 105 false rate alerts. The
 decision layer's small-signal notice asks the patient to move the patch and,
 if it stays small, tells the caregiver (`docs/small_qrs.md`).
+
+**Known limit, a pause right after a small beat:** the size rule turns down a
+recovered beat under half the patient's usual QRS, to keep P waves out of a
+real pause. When a true pause starts right after such a beat, the gap the
+detector measures holds that beat, so it is not quiet and no alert is sent:
+LTSTDB s30771 (patient's QRS 2.54 mV, the beat 0.73 mV, a 3.5 s pause), the
+only true labelled pause in LTSTDB's 915 h. Counting every beat of EC13's
+must-count size (0.5 mV) failed its bars and missed it too
+(`docs/must_count.md`).
 
 **Known limit, ventricular standstill:** a 40 s window holding only P waves of
 0.20 to 0.30 mV reads a normal rate (synthetic, `tests/test_rules.py` section
