@@ -18,11 +18,19 @@ contracts ask for it before release (exports/*.json, preprocessing note).
 
 The app's path, as this file computes it. Each case is a stream from patch-on.
 1. raw: mV at 250 Hz.
-2. model_path: band-pass 0.5 to 40 Hz (Butterworth, order 4, second-order
-   sections, sosfilt) then the 60 Hz notch (Q 30, lfilter), both forward only
-   and from a zero state at sample 0: inference.pipeline.causal_model_path.
-   The coefficients are in the file. Filtering the stream in pieces with the
-   state carried over gives the same numbers (tests/test_raw_golden.py).
+2. model_path: the app's filter, inference.pipeline.app_model_path. The
+   band-pass 0.5 to 40 Hz (Butterworth, order 4) and the 60 Hz notch (Q 30) as
+   one cascade of second-order sections (filters.sos). Forward over the
+   samples as they come, from the steady state of the first (filters.zi times
+   sample 0). Then for each block of filters.block_samples (0.5 s), once
+   filters.lookahead_samples (4 s) more have arrived: back to front from the
+   newest sample to the block's start, from the steady state of that newest
+   forward sample (filters.zi times it), and the block is final. At a case's
+   end the last blocks are filtered back from its last sample. StreamFilter
+   below is that, as a port runs it on a stream, and it gives app_model_path's
+   numbers (tests/test_raw_golden.py). Since 14 Dec 2026; before, the path was
+   forward only (pipeline.causal_model_path), which changed RhythmNet's and
+   ShockableNet's alerts (experiments/filter_path_eval.py).
 3. gate: 5 s frames on a grid from sample 0, each normalised by itself
    ((x - median) / ((q75 - q25) / 1.349 + 1e-8)), P(usable) from the gate.
 4. windows: 20 s every 10 s from sample 0, each needing all its samples.
@@ -65,9 +73,11 @@ OUT = Path("exports/beat_path_raw_golden.json")
 
 PATH = [
     "raw: mV at 250 Hz, from patch-on",
-    "model_path: band-pass (filters.bandpass_sos, sosfilt) then the 60 Hz notch "
-    "(filters.notch_b and notch_a, lfilter), "
-    "forward only, zero state at sample 0",
+    "model_path: filters.sos (the band-pass, then the 60 Hz notch, as one cascade) forward over "
+    "the samples from filters.zi times the first; for each block of filters.block_samples, once "
+    "filters.lookahead_samples more have arrived, back to front from the newest sample to the "
+    "block's start from filters.zi times that newest forward sample, and the block is final; at "
+    "the end, the last blocks back from the last sample (raw_golden.StreamFilter)",
     "gate: 5 s frames on a grid from sample 0, each normalised by itself: "
     "(x - median) / ((q75 - q25) / 1.349 + 1e-8), float32 into the gate, P(usable) out",
     "windows: 20 s every 10 s from sample 0, only whole ones; passed when the mean of its "
@@ -82,19 +92,61 @@ PATH = [
 
 # ------------------------------------------------------------------ filters
 def filter_coefficients() -> dict:
-    """Exactly what inference.pipeline.causal_model_path runs, at 250 Hz."""
-    nyq = FS / 2.0
-    lo, hi = C.MODEL_BAND
-    sos = sig.butter(C.FILTER_ORDER, [lo / nyq, min(hi, nyq * 0.99) / nyq], btype="band", output="sos")
-    b, a = sig.iirnotch(C.DEVICE_MAINS_HZ, C.NOTCH_Q, FS)
-    return {"sos": sos, "notch_b": b, "notch_a": a}
+    """Exactly what inference.pipeline.app_model_path runs, at 250 Hz."""
+    from ..inference.pipeline import app_sos
+    sos = app_sos()
+    return {"sos": sos, "zi": sig.sosfilt_zi(sos),
+            "block_samples": int(round(C.APP_FILTER_BLOCK_SEC * FS)),
+            "lookahead_samples": int(round(C.APP_FILTER_LOOKAHEAD_SEC * FS))}
+
+
+class StreamFilter:
+    """The app's filter on a stream, as a port runs it: push samples in, take final samples out.
+
+    push(x) filters x forward (the state carried from one push to the next) and returns every block
+    that now has its whole look-ahead; flush() returns the rest, each block filtered back from the last
+    sample, as at the end of a case. The output, joined, is pipeline.app_model_path's.
+    """
+
+    def __init__(self):
+        f = filter_coefficients()
+        self.sos, self.zi = f["sos"], f["zi"]
+        self.block, self.span = f["block_samples"], f["block_samples"] + f["lookahead_samples"]
+        self.state = None                   # the forward pass's state, from the first sample on
+        self.fwd = np.zeros(0)              # forward output from the first block not yet final
+
+    def _back(self, seg: np.ndarray) -> np.ndarray:
+        """seg front to back; filtered back to front from the steady state of its newest sample."""
+        y, _ = sig.sosfilt(self.sos, seg[::-1], zi=self.zi * seg[-1])
+        return y[::-1]
+
+    def push(self, x) -> np.ndarray:
+        x = np.asarray(x, dtype=np.float64)
+        if len(x) == 0:
+            return np.zeros(0)
+        if self.state is None:
+            self.state = self.zi * x[0]
+        y, self.state = sig.sosfilt(self.sos, x, zi=self.state)
+        self.fwd = np.concatenate([self.fwd, y])
+        out = []
+        while len(self.fwd) >= self.span:
+            out.append(self._back(self.fwd[:self.span])[:self.block])
+            self.fwd = self.fwd[self.block:]
+        return np.concatenate(out) if out else np.zeros(0)
+
+    def flush(self) -> np.ndarray:
+        out = []
+        while len(self.fwd):
+            k = min(self.block, len(self.fwd))
+            out.append(self._back(self.fwd)[:k])
+            self.fwd = self.fwd[k:]
+        return np.concatenate(out) if out else np.zeros(0)
 
 
 def model_path(raw: np.ndarray) -> np.ndarray:
-    """The causal path from a zero state. Equal to pipeline.causal_model_path at 250 Hz."""
-    f = filter_coefficients()
-    y = sig.sosfilt(f["sos"], np.asarray(raw, dtype=np.float64))
-    return sig.lfilter(f["notch_b"], f["notch_a"], y)
+    """The app's filter on a whole case at 250 Hz: StreamFilter, pushed at once and flushed."""
+    s = StreamFilter()
+    return np.concatenate([s.push(raw), s.flush()])
 
 
 # --------------------------------------------------------------- the path
@@ -347,9 +399,14 @@ def main(argv=None) -> int:
         "path": PATH,
         "sample_rate_hz": FS,
         "case_seconds": CASE_SEC,
-        "filters": {"bandpass_sos": f["sos"].tolist(), "notch_b": f["notch_b"].tolist(),
-                    "notch_a": f["notch_a"].tolist(), "initial_state": "zeros at sample 0",
-                    "order": "band-pass, then notch"},
+        "filters": {"sos": f["sos"].tolist(), "zi": f["zi"].tolist(),
+                    "order": "one cascade: the band-pass sections, then the notch section",
+                    "block_samples": f["block_samples"], "lookahead_samples": f["lookahead_samples"],
+                    "initial_state": "forward: zi times the first sample; each backward pass: zi times "
+                                     "its newest forward sample",
+                    "final_after": "a sample is final lookahead_samples to lookahead_samples + "
+                                   "block_samples after it arrives; at a case's end the last blocks "
+                                   "are filtered back from its last sample"},
         "frame_samples": QLEN, "window_samples": BLEN, "window_stride_samples": STRIDE,
         "gate_line": C.GATE_MIN_P["morphology"], "gate_combiner": C.GATE_COMBINER,
         "dedup_seconds": C.BEAT_DEDUP_SEC, "min_region_samples": int(round(C.BEAT_MIN_REGION_MS * FS / 1000)),

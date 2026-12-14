@@ -96,13 +96,35 @@ SPECS = {
 }
 
 CONVERTER_PINS = "litert-torch==0.10.0 jax==0.11.2 jaxlib==0.11.2"
-BEAT_PATH_NOTE = ("Training filtered whole recordings with zero-phase filters. The app "
-                  "filters forward only, from a zero state at patch-on "
-                  "(inference.pipeline.causal_model_path): R peaks come about 8 ms later, "
-                  "well inside the beat masks, so nothing is corrected (beat model card). "
-                  "exports/beat_path_raw_golden.json checks the whole path from the raw "
-                  "signal: filters, gate frames, beat windows, beats (export/raw_golden.py).")
+APP_PATH_NOTE = ("Training filtered whole recordings with zero-phase filters. The app runs the same "
+                 "zero-phase response on the stream (inference.pipeline.app_model_path): the band-pass "
+                 "and the notch at device_notch_hz as one cascade of second-order sections, forward over "
+                 "the samples as they come from the steady state of the first, then back to front over "
+                 "each app_block_s block once app_lookahead_s more has arrived, from the steady state of "
+                 "the newest sample. A sample is final app_lookahead_s to app_lookahead_s + app_block_s "
+                 "after it arrives. With it, RhythmNet's and ShockableNet's alerts were the training "
+                 "filter's (experiments/filter_window_eval.py, 14 Dec 2026); the forward-only filter had "
+                 "changed them (experiments/filter_path_eval.py). exports/beat_path_raw_golden.json gives "
+                 "the filter's coefficients and its output from the raw signal, with the gate frames, "
+                 "beat windows and beats (export/raw_golden.py, whose StreamFilter runs it on a stream). "
+                 "notch_hz is the training notch; the app notches at device_notch_hz, the local grid "
+                 "(60 Hz in Saudi Arabia), which differs inside the model band by under 0.06 dB "
+                 "(tests/test_device_notch.py).")
 CHUNK = 64          # beat windows per verification step: memory stays flat on 19,000 windows
+
+
+def preprocessing_section() -> dict:
+    """The "preprocessing" every model's json carries: the training filter, and the app's."""
+    return {
+        "resample_hz": C.TARGET_FS,
+        "bandpass_hz": list(C.MODEL_BAND), "bandpass": f"Butterworth, order {C.FILTER_ORDER}, zero-phase",
+        "notch_hz": C.MAINS_HZ, "notch_q": C.NOTCH_Q, "notch": "IIR notch, zero-phase",
+        "device_notch_hz": C.DEVICE_MAINS_HZ,
+        "app_filter": "zero-phase on the stream (inference.pipeline.app_model_path)",
+        "app_lookahead_s": C.APP_FILTER_LOOKAHEAD_SEC, "app_block_s": C.APP_FILTER_BLOCK_SEC,
+        "normalise": "(x - median(x)) / ((q75 - q25) / 1.349 + 1e-8), per window",
+        "note": APP_PATH_NOTE,
+    }
 
 
 class Probabilities(torch.nn.Module):
@@ -528,20 +550,7 @@ def main(argv=None) -> int:
         "input": {"shape": [1, n], "dtype": "float32", "sample_rate_hz": C.TARGET_FS,
                   "window_s": C.WINDOW_SEC[stage], "stride_s": C.WINDOW_STRIDE_SEC[stage],
                   "leads": 1},
-        "preprocessing": {
-            "resample_hz": C.TARGET_FS,
-            "bandpass_hz": list(C.MODEL_BAND), "bandpass": "Butterworth, order 4, zero-phase",
-            "notch_hz": C.MAINS_HZ, "notch_q": C.NOTCH_Q, "notch": "IIR notch, zero-phase",
-            "device_notch_hz": C.DEVICE_MAINS_HZ,
-            "normalise": "(x - median(x)) / ((q75 - q25) / 1.349 + 1e-8), per window",
-            "note": (BEAT_PATH_NOTE if a.model in ("gate", "beat") else
-                     "Training filtered whole recordings with zero-phase filters. The app "
-                     "must reproduce this on a rolling buffer; check it with raw-signal "
-                     "golden vectors before release.")
-                    + " notch_hz is the training notch; the "
-                    "app notches at device_notch_hz, the local grid (60 Hz in Saudi "
-                    "Arabia), which differs inside the model band by under 0.06 dB "
-                    "(tests/test_device_notch.py)."},
+        "preprocessing": preprocessing_section(),
         **{k: v for k, v in meta_k.items() if k != "verification"},
         "training": {k2: ck.get(k2) for k2 in ("epoch", "augment", "gamma", "extra_negatives",
                                                 "val_beat_f1", "val_macro_f1", "cache_hash")

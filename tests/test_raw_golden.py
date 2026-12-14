@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from munji_ai import config as C                                  # noqa: E402
 from munji_ai.data import preprocess as pp                        # noqa: E402
 from munji_ai.export import raw_golden as G                       # noqa: E402
-from munji_ai.inference.pipeline import causal_model_path         # noqa: E402
+from munji_ai.inference.pipeline import app_model_path, app_sos    # noqa: E402
 
 FS = C.TARGET_FS
 N_CLS = len(C.BEAT_CLASSES)
@@ -29,23 +29,44 @@ def ecg_like(sec, seed=0):
     return x + 0.05 * np.sin(2 * np.pi * 60 * t)
 
 
+def test_coefficients_are_the_apps():
+    f = G.filter_coefficients()
+    assert np.array_equal(f["sos"], app_sos()) and f["sos"].shape == (5, 6)
+    assert np.array_equal(f["zi"], sig.sosfilt_zi(f["sos"]))
+    assert f["block_samples"] == 125 and f["lookahead_samples"] == 1000
+
+
 def test_filter_is_the_pipelines():
     x = ecg_like(30)
-    assert np.allclose(G.model_path(x), causal_model_path(x, FS), atol=1e-12)
+    assert np.allclose(G.model_path(x), app_model_path(x, FS), atol=1e-12)
 
 
-def test_filter_in_pieces_with_state_is_the_same():
-    """What the app does on a rolling buffer: filter each piece, carry the state."""
+def test_filter_in_pieces_is_the_same():
+    """What the app does on a stream: push pieces of any size, carry the state, flush at the end."""
     x = ecg_like(30, seed=1)
+    for size in (250, 37, 1, len(x)):
+        s, out = G.StreamFilter(), []
+        for i in range(0, len(x), size):
+            out.append(s.push(x[i:i + size]))
+        out.append(s.flush())
+        assert np.allclose(np.concatenate(out), G.model_path(x), atol=1e-12), size
+
+
+def test_a_block_is_final_once_its_look_ahead_is_there():
+    x = ecg_like(20, seed=2)
     f = G.filter_coefficients()
-    zs = np.zeros((f["sos"].shape[0], 2))
-    zn = np.zeros(max(len(f["notch_a"]), len(f["notch_b"])) - 1)
-    out = []
-    for i in range(0, len(x), 250):                   # one second at a time
-        y, zs = sig.sosfilt(f["sos"], x[i:i + 250], zi=zs)
-        y, zn = sig.lfilter(f["notch_b"], f["notch_a"], y, zi=zn)
-        out.append(y)
-    assert np.allclose(np.concatenate(out), G.model_path(x), atol=1e-12)
+    s, given = G.StreamFilter(), 0
+    for sec in range(1, 21):
+        given += len(s.push(x[(sec - 1) * FS:sec * FS]))
+        ready = sec * FS - f["lookahead_samples"]
+        assert given == max(0, ready // f["block_samples"] * f["block_samples"]), sec
+    assert given + len(s.flush()) == len(x)
+
+
+def test_the_first_device_path_is_not_the_apps():
+    from munji_ai.inference.pipeline import causal_model_path
+    x = ecg_like(30, seed=3)
+    assert np.max(np.abs(G.model_path(x) - causal_model_path(x, FS))[30 * FS // 3:]) > 1e-3
 
 
 def test_window_grid():

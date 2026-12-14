@@ -45,7 +45,7 @@ MODEL_BAND = (0.5, 40.0)
 # 0.5-40 Hz band-pass sits below both 50 and 60 Hz, and the patch's MAX30003
 # already low-passes at 40 Hz on chip. tests/test_device_notch.py measures it.
 MAINS_HZ = 50.0
-# The notch the device side runs: the app, and pipeline.causal_model_path.
+# The notch the device side runs: the app's filter (pipeline.app_model_path).
 # The local grid, 60 Hz in Saudi Arabia, so it removes the interference that
 # is actually there. Inside the model band it differs from the training notch
 # by under 0.06 dB (tests/test_device_notch.py), so the models see the same
@@ -53,6 +53,18 @@ MAINS_HZ = 50.0
 DEVICE_MAINS_HZ = 60.0
 NOTCH_Q = 30.0
 FILTER_ORDER = 4
+# The app's filter (inference.pipeline.app_model_path): the training filter's
+# own zero-phase response, run on the stream. Forward over the samples as they
+# come; back to front over each APP_FILTER_BLOCK_SEC once
+# APP_FILTER_LOOKAHEAD_SEC more has arrived, so a sample is final 4 to 4.5 s
+# after it arrives. experiments/filter_window_eval.py (14 Dec 2026): at 4 s,
+# RhythmNet's and ShockableNet's alerts were the training filter's exactly
+# (83 of 83 sustained VF/VT episodes, 0.144 false alarms per patient-day, 180
+# of 187 AF episodes of 6 min or more, 2 false AF alerts on nsrdb); at 2 s,
+# one more false AF alert on nsrdb. The forward-only filter had failed
+# (experiments/filter_path_eval.py). Not in any cache's fingerprint.
+APP_FILTER_BLOCK_SEC = 0.5
+APP_FILTER_LOOKAHEAD_SEC = 4.0
 
 # -------------------------------------------------------------------- windows
 # Length in seconds per pipeline stage. Rationale in the detection matrix.

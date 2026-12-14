@@ -34,8 +34,11 @@
     "notch_q": 30.0,
     "notch": "IIR notch, zero-phase",
     "device_notch_hz": 60.0,
+    "app_filter": "zero-phase on the stream (inference.pipeline.app_model_path)",
+    "app_lookahead_s": 4.0,
+    "app_block_s": 0.5,
     "normalise": "(x - median(x)) / ((q75 - q25) / 1.349 + 1e-8), per window",
-    "note": "Training filtered whole recordings with zero-phase filters. The app filters forward only, from a zero state at patch-on (inference.pipeline.causal_model_path): R peaks come about 8 ms later, well inside the beat masks, so nothing is corrected (beat model card). exports/beat_path_raw_golden.json checks the whole path from the raw signal: filters, gate frames, beat windows, beats (export/raw_golden.py). notch_hz is the training notch; the app notches at device_notch_hz, the local grid (60 Hz in Saudi Arabia), which differs inside the model band by under 0.06 dB (tests/test_device_notch.py)."
+    "note": "Training filtered whole recordings with zero-phase filters. The app runs the same zero-phase response on the stream (inference.pipeline.app_model_path): the band-pass and the notch at device_notch_hz as one cascade of second-order sections, forward over the samples as they come from the steady state of the first, then back to front over each app_block_s block once app_lookahead_s more has arrived, from the steady state of the newest sample. A sample is final app_lookahead_s to app_lookahead_s + app_block_s after it arrives. With it, RhythmNet's and ShockableNet's alerts were the training filter's (experiments/filter_window_eval.py, 14 Dec 2026); the forward-only filter had changed them (experiments/filter_path_eval.py). exports/beat_path_raw_golden.json gives the filter's coefficients and its output from the raw signal, with the gate frames, beat windows and beats (export/raw_golden.py, whose StreamFilter runs it on a stream). notch_hz is the training notch; the app notches at device_notch_hz, the local grid (60 Hz in Saudi Arabia), which differs inside the model band by under 0.06 dB (tests/test_device_notch.py)."
   },
   "output": {
     "order": [

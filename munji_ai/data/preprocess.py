@@ -45,8 +45,9 @@ def bandpass(x: np.ndarray, band: tuple[float, float], fs: int = TARGET_FS) -> n
     """Zero-phase Butterworth band-pass.
 
     filtfilt is used so the filter introduces no group delay — R-peak timing
-    stays aligned with the annotations. This is offline-only; the on-device
-    path must use a causal filter and will shift peaks slightly.
+    stays aligned with the annotations. On the whole recording this is
+    offline-only; the app runs the same response on the stream, waiting 4 s for
+    each stretch (inference.pipeline.app_model_path).
     """
     return sig.sosfiltfilt(_sos_bandpass(*band, fs), np.asarray(x, dtype=np.float64))
 

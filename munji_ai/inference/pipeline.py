@@ -33,8 +33,10 @@ THE ORDER IS THE ARCHITECTURE
 -----------------------------
     resample to 250 Hz (the patch already records at 250; the public data
                         these models learnt from comes at 128 to 360 Hz)
-    filter 0.5 - 40 Hz, notch (50 Hz zero-phase as in training; the device
-                        path, causal=True, at config.DEVICE_MAINS_HZ, 60 Hz)
+    filter 0.5 - 40 Hz, notch (50 Hz zero-phase as in training; the app's
+                        path, app=True, the same zero-phase response on the
+                        stream with the notch at config.DEVICE_MAINS_HZ, 60 Hz:
+                        app_model_path)
     normalise (median and IQR)
     window into 5 s for the gate
     gate every window
@@ -64,20 +66,23 @@ A KNOWN MISMATCH, MEASURED HERE RATHER THAN ASSUMED
 Training used filtfilt, which runs the filter forwards and backwards and so
 has no phase delay. Measured R-peak drift against annotations was 0 samples.
 
-A device cannot do that. Filtering backwards needs the future, so on-device
-filtering is causal and shifts peaks. It matters: the beat masks are drawn
-around annotated R-peaks, so a systematic shift moves every predicted beat
-relative to where it was trained to be.
+A device cannot do that on the whole recording: filtering backwards needs the
+future. The first device path filtered forward only (causal_model_path,
+`causal=True`), which shifts peaks and bends the wave's shape. Measured on
+22 Nov 2026 (this file's CLI, 487 matched peaks): R peaks median +8.0 ms,
+p10 to p90 +8.0 to +12.0 ms, inside the 50 ms mask half-width of N and PAC.
+But on 14 Dec 2026 (experiments/filter_path_eval.py) it changed RhythmNet's
+and ShockableNet's alerts: ShockableNet's false alarms on whole days 0.144 to
+0.360 per patient-day, RhythmNet's false AF alerts on nsrdb 2 to 14.
 
-`causal=True` uses a causal filter. `measure_filter_drift()` reports the shift
-in milliseconds on real signal. Measured on 22 Nov 2026 (this file's CLI, 487
-matched peaks): median +8.0 ms, p10 to p90 +8.0 to +12.0 ms, a
-4 ms spread; an earlier sample gave 12 ms. Against the 50 ms mask half-width
-of N and PAC (70 ms for PVC), that is a near-constant delay well inside the
-region the model was trained on, so the device needs no offset correction.
-That run used the 50 Hz notch; the device path now notches at 60 Hz, which
-changes the model band by under 0.06 dB and the delay by under 1 ms
-(tests/test_device_notch.py).
+So the app now runs the training filter's own zero-phase response on the
+stream (app_model_path, `app=True`): forward over the samples as they come,
+then back to front over each config.APP_FILTER_BLOCK_SEC once
+config.APP_FILTER_LOOKAHEAD_SEC (4 s) more has arrived. With it both models'
+alerts were the training filter's exactly (experiments/filter_window_eval.py,
+14 Dec 2026), and it adds no phase delay. The cost is that a sample is final
+4 to 4.5 s after it arrives. `measure_filter_drift()` reports either device
+path's R-peak shift against the training one.
 """
 
 from __future__ import annotations
@@ -90,9 +95,9 @@ import numpy as np
 import torch
 from scipy import signal as sig
 
-from ..config import (BEAT_CLASSES, CACHE_DIR, DEVICE_FS, DEVICE_MAINS_HZ,
-                      GATE_COMBINER, GATE_MIN_P, MODEL_BAND, NOTCH_Q, PVC_BURDEN,
-                      PVC_BURDEN_MIN_BEATS,
+from ..config import (APP_FILTER_BLOCK_SEC, APP_FILTER_LOOKAHEAD_SEC, BEAT_CLASSES, CACHE_DIR,
+                      DEVICE_FS, DEVICE_MAINS_HZ, GATE_COMBINER, GATE_MIN_P, MODEL_BAND, NOTCH_Q,
+                      PVC_BURDEN, PVC_BURDEN_MIN_BEATS,
                       QUALITY_CLASSES, TARGET_FS, window_samples)
 from ..data import preprocess as pp
 
@@ -148,11 +153,12 @@ class PipelineResult:
 
 
 def causal_model_path(x: np.ndarray, fs_in: int) -> np.ndarray:
-    """The filter a device can actually run: forward only.
+    """The first device path: forward only. Kept to compare; the app runs app_model_path.
 
     `pp.model_path` uses filtfilt, which is zero-phase and needs the whole
-    signal. Real-time filtering sees only the past, so it introduces a delay
-    that shifts every peak later in time.
+    signal. Filtering forward only sees only the past, so it introduces a delay
+    that shifts every peak later in time and bends the wave's shape: it changed
+    RhythmNet's and ShockableNet's alerts (experiments/filter_path_eval.py).
     """
     x = pp.resample_to(x, fs_in)
     nyq = TARGET_FS / 2.0
@@ -166,18 +172,90 @@ def causal_model_path(x: np.ndarray, fs_in: int) -> np.ndarray:
     return y
 
 
-def measure_filter_drift(x: np.ndarray, fs_in: int = DEVICE_FS) -> dict:
-    """How far the causal filter moves R peaks relative to the trained one.
+# The app's filter. causal_model_path changed RhythmNet's and ShockableNet's alerts
+# (experiments/filter_path_eval.py, 14 Dec 2026: ShockableNet's false alarms on whole days 0.144 -> 0.360 per
+# patient-day, RhythmNet's false AF alerts on nsrdb 2 -> 14). windowed_model_path gives the training filter's own
+# zero-phase response on a stream instead: forward over the samples as they come, then back to front over each
+# block once a few seconds more have arrived, the way real-time ECG systems remove phase distortion (Reichl,
+# US 5,479,922, Del Mar Avionics, 1996; delays of 2 to 4 s there). At 4 s of look-ahead both models' alerts were
+# the training filter's exactly (experiments/filter_window_eval.py, 14 Dec 2026), so the app runs app_model_path.
+APP_BLOCK_SEC = APP_FILTER_BLOCK_SEC     # back-to-front step; a sample waits at most this plus the look-ahead
+
+
+def app_sos(notch_hz: float | None = None) -> np.ndarray:
+    """The model path's band-pass and the device's notch as one cascade of second-order sections.
+
+    The band-pass is the training one (preprocess.model_path: Butterworth, config.FILTER_ORDER, config.MODEL_BAND);
+    the notch is at notch_hz (default config.DEVICE_MAINS_HZ, 60 Hz), Q config.NOTCH_Q. Run both ways, the cascade
+    is the training path's band-pass then notch: both are linear and time-invariant, so the order does not matter.
+    """
+    notch_hz = DEVICE_MAINS_HZ if notch_hz is None else float(notch_hz)
+    sos = pp._sos_bandpass(*MODEL_BAND, TARGET_FS)
+    if notch_hz < TARGET_FS / 2.0:
+        b, a = sig.iirnotch(notch_hz, NOTCH_Q, TARGET_FS)
+        sos = np.vstack([sos, sig.tf2sos(b, a)])
+    return sos
+
+
+def windowed_model_path(x: np.ndarray, fs_in: int, lookahead_s: float, block_s: float = APP_BLOCK_SEC,
+                        notch_hz: float | None = None, chunk: int = 4096) -> np.ndarray:
+    """The training filter's zero-phase response, as the app can run it on a stream.
+
+    Forward: app_sos runs over the samples as they come, from the steady state of the first one. Back to front:
+    for each block of block_s, once lookahead_s more has arrived, app_sos runs from the newest sample back to the
+    block's start, from the steady state of that newest sample, and the block is final. A sample is therefore
+    final lookahead_s to block_s + lookahead_s after it arrives. At a recording's end the last blocks use what
+    there is, as filtfilt does.
+
+    With the whole recording ahead (lookahead_s at least its length) this is exactly
+    scipy.signal.sosfiltfilt(app_sos(notch_hz), x, padlen=0). Cut short, the backward pass's start fades as the
+    band-pass's slowest pole, about 0.8 s at the 0.5 Hz edge. `chunk` blocks are filtered at a time (memory only).
+    """
+    x = pp.resample_to(x, fs_in)
+    n = len(x)
+    if n == 0:
+        return x
+    sos = app_sos(notch_hz)
+    zi = sig.sosfilt_zi(sos)
+    fwd, _ = sig.sosfilt(sos, x, zi=zi * x[0])
+    b = max(1, int(round(block_s * TARGET_FS)))
+    span = b + max(0, int(round(lookahead_s * TARGET_FS)))
+    out = np.empty(n)
+    starts = np.arange(0, n, b)
+    whole = starts[starts + span <= n]                 # blocks with all their look-ahead inside the signal
+    newest_first = np.arange(span)[::-1]
+    step = max(1, int(chunk))
+    for c in range(0, len(whole), step):
+        st = whole[c:c + step]
+        seg = fwd[st[:, None] + newest_first[None, :]]    # each row: its block and look-ahead, newest first
+        back, _ = sig.sosfilt(sos, seg, axis=1, zi=zi[:, None, :] * seg[:, 0][None, :, None])
+        out[st[:, None] + np.arange(b)[None, :]] = back[:, ::-1][:, :b]
+    for s0 in starts[starts + span > n]:              # the end: what there is
+        seg = fwd[s0:][::-1]
+        back, _ = sig.sosfilt(sos, seg, zi=zi * seg[0])
+        e = min(s0 + b, n)
+        out[s0:e] = back[::-1][:e - s0]
+    return out
+
+
+def app_model_path(x: np.ndarray, fs_in: int) -> np.ndarray:
+    """The app's filter: windowed_model_path at config.APP_FILTER_LOOKAHEAD_SEC and APP_FILTER_BLOCK_SEC."""
+    return windowed_model_path(x, fs_in, APP_FILTER_LOOKAHEAD_SEC, APP_FILTER_BLOCK_SEC)
+
+
+def measure_filter_drift(x: np.ndarray, fs_in: int = DEVICE_FS, path=None) -> dict:
+    """How far a device filter moves R peaks relative to the trained one.
 
     Both filters run on the same signal and their peak positions are matched
     one to one. The median shift is the systematic delay; the spread tells you
     whether it is a constant offset that could be corrected or a smear that
-    could not.
+    could not. `path`: the device filter, causal_model_path by default (the
+    22 Nov 2026 measurement); app_model_path for the app's.
     """
     from ..features.sqi import detect_r_pantompkins
 
     zero = pp.model_path(x, fs_in)
-    caus = causal_model_path(x, fs_in)
+    caus = (path or causal_model_path)(x, fs_in)
     pz = detect_r_pantompkins(zero)
     pc = detect_r_pantompkins(caus)
     if len(pz) < 3 or len(pc) < 3:
@@ -219,12 +297,15 @@ class BeatPipeline:
 
     def __init__(self, gate_ckpt: Path = Path("checkpoints/quality_gate.pt"),
                  beat_ckpt: Path = Path("checkpoints/beat_segmenter.pt"),
-                 device: str = "cpu", causal: bool = False):
+                 device: str = "cpu", causal: bool = False, app: bool = False):
         from ..models.beat_segmenter import build as build_beat
         from ..models.quality_gate import build as build_gate
 
+        if causal and app:
+            raise ValueError("causal (the first device path) or app (the app's path), not both")
         self.device = torch.device(device)
         self.causal = causal
+        self.app = app
         self.qlen = window_samples("quality")
         self.blen = window_samples("beat")
         self.usable_idx = QUALITY_CLASSES.index("usable")
@@ -248,7 +329,7 @@ class BeatPipeline:
 
     # ------------------------------------------------------------- stages
     def _prepare(self, x: np.ndarray, fs: int) -> np.ndarray:
-        fn = causal_model_path if self.causal else pp.model_path
+        fn = app_model_path if self.app else causal_model_path if self.causal else pp.model_path
         return fn(np.asarray(x, dtype=np.float64), fs)
 
     @torch.no_grad()
@@ -350,8 +431,11 @@ def main(argv=None) -> int:
     ap.add_argument("--split", default="val", choices=("val", "test"))
     ap.add_argument("--n", type=int, default=20,
                     help="how many cached windows to stitch into one signal")
-    ap.add_argument("--causal", action="store_true",
-                    help="use the filter a device can run")
+    path = ap.add_mutually_exclusive_group()
+    path.add_argument("--app", action="store_true",
+                      help="use the app's filter (zero-phase on the stream, 4 s look-ahead)")
+    path.add_argument("--causal", action="store_true",
+                      help="use the first device filter, forward only (to compare)")
     ap.add_argument("--gate-ckpt", type=Path,
                     default=Path("checkpoints/quality_gate.pt"))
     ap.add_argument("--beat-ckpt", type=Path,
@@ -364,9 +448,10 @@ def main(argv=None) -> int:
     X = np.asarray(d["X"][: a.n], dtype=np.float64)
     raw = X.reshape(-1)
 
-    pipe = BeatPipeline(a.gate_ckpt, a.beat_ckpt, causal=a.causal)
+    pipe = BeatPipeline(a.gate_ckpt, a.beat_ckpt, causal=a.causal, app=a.app)
     print(f"gate ckpt epoch {pipe.gate_epoch} | beat ckpt epoch {pipe.beat_epoch}")
-    print(f"filter    {'causal (device)' if a.causal else 'zero-phase (training)'}")
+    print("filter    " + ("the app's (zero-phase on the stream)" if a.app
+                          else "forward only (first device path)" if a.causal else "zero-phase (training)"))
 
     res = pipe.process(raw, fs=TARGET_FS)
 
@@ -384,25 +469,26 @@ def main(argv=None) -> int:
           f"   tier: {b.tier or 'none'}"
           f"   {'' if b.reliable else '(too few beats to be reliable)'}")
 
-    print("\n" + "=" * 62)
-    print("CAUSAL FILTER DRIFT")
-    print("=" * 62)
-    drift = measure_filter_drift(raw, TARGET_FS)
-    if drift["n"]:
-        print(f"  matched peaks   {drift['n']:,}")
-        print(f"  median shift    {drift['median_ms']:+.1f} ms")
-        print(f"  p10 to p90      {drift['p10_ms']:+.1f} to {drift['p90_ms']:+.1f} ms"
-              f"   (spread {drift['spread_ms']:.1f} ms)")
-        print("""
-  The device filters causally and cannot do what training did. A constant
-  median shift is correctable by offsetting the mask; a wide spread is not,
-  because then the delay depends on the beat and no single offset fixes it.
-
-  Mask half-widths are 50 ms for N and PAC, 70 ms for PVC, so a shift beyond
-  roughly 50 ms moves a predicted beat clear of the region it was trained on.
-""".strip())
-    else:
-        print("  not enough matched peaks to measure")
+    for title, fn in (("THE APP'S FILTER: R-PEAK SHIFT", app_model_path),
+                      ("FORWARD-ONLY FILTER (FIRST DEVICE PATH): R-PEAK SHIFT", causal_model_path)):
+        print("\n" + "=" * 62)
+        print(title)
+        print("=" * 62)
+        drift = measure_filter_drift(raw, TARGET_FS, fn)
+        if drift["n"]:
+            print(f"  matched peaks   {drift['n']:,}")
+            print(f"  median shift    {drift['median_ms']:+.1f} ms")
+            print(f"  p10 to p90      {drift['p10_ms']:+.1f} to {drift['p90_ms']:+.1f} ms"
+                  f"   (spread {drift['spread_ms']:.1f} ms)")
+        else:
+            print("  not enough matched peaks to measure")
+    print("""
+  A constant median shift is correctable by offsetting the mask; a wide spread
+  is not, because then the delay depends on the beat and no single offset
+  fixes it. Mask half-widths are 50 ms for N and PAC, 70 ms for PVC, so a
+  shift beyond roughly 50 ms moves a predicted beat clear of the region it was
+  trained on. The app's filter is zero-phase, so it should move none.
+""".rstrip())
     return 0
 
 
