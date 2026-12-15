@@ -257,7 +257,8 @@ def main() -> int:
     print("real records (when on disk)")
     from munji_ai.data.loader import load_record
     done = 0
-    for ds, name in (("cudb", "cu01"), ("cudb", "cu05"), ("vfdb", "426")):
+    # cu02, not cu01: cu01 is in the test split (munji_ai/data/test_guard.py)
+    for ds, name in (("cudb", "cu02"), ("cudb", "cu05"), ("vfdb", "426")):
         try:
             rec = load_record(ds, name, C.RAW_DIR)
         except Exception as e:                        # noqa: BLE001  not downloaded here

@@ -196,9 +196,13 @@ def load_record(
     path: str = "model",
     with_annotations: bool = True,
 ) -> Record:
-    """Read one record, resample to TARGET_FS, and rescale annotation indices."""
+    """Read one record, resample to TARGET_FS, and rescale annotation indices. A record of the held-out test split
+    is refused unless the test split is open (test_guard)."""
     import wfdb
 
+    from .test_guard import check_record
+
+    check_record(dataset, name)
     ds = get(dataset)
     d = dataset_dir(ds, root)
     matches = list(d.rglob(f"{name}.hea"))

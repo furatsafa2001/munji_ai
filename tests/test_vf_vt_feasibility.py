@@ -50,9 +50,11 @@ def main() -> int:
         for d in (raw / "vfdb", cache, models):
             d.mkdir(parents=True)
         names = []
+        # record names from the train split: the test split stays closed (munji_ai/data/test_guard.py)
+        train_names = ("419", "420", "422", "423", "424", "426", "427", "428")
         for k in range(8):
             kind = "VF" if k < 4 else "VT"
-            name = str(418 + k)
+            name = train_names[k]
             names.append(name)
             n = fs * dur
             if kind == "VF":
@@ -107,18 +109,30 @@ def main() -> int:
         np.savez(cache / "vtac_windows.npz", X=np.stack(Xv), record=np.array(recs),
                  event=np.array(recs), decision=np.ones(6, bool), split=np.array(splits),
                  lead=np.array(["V"] * 6))
+        args = ["--checkpoint", str(models / "final.pt"), "--models", str(models), "--cache", str(cache),
+                "--raw", str(raw), "--datasets", "vfdb", "--vtac", str(cache / "vtac_windows.npz")]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = ff.main(["--checkpoint", str(models / "final.pt"), "--models", str(models),
-                          "--cache", str(cache), "--raw", str(raw), "--datasets", "vfdb",
-                          "--vtac", str(cache / "vtac_windows.npz")])
+            rc = ff.main(args)
         text = buf.getvalue()
         check("runs with --vtac", rc == 0, text.splitlines()[-1] if text else "")
+        check("VTaC windows counted, its test split not read",
+              "12 VT windows for training from 4 patients, its test split not read" in text,
+              [l for l in text.splitlines() if l.startswith("VTaC")])
+        check("each candidate also scored with VTaC added", "+ VTaC" in text)
+        check("VTaC test split closed without --allow-test",
+              "VTaC test split: not read" in text and "share of its confirmed VT" not in text)
+
+        print("\nWith --allow-test\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ff.main(args + ["--allow-test"])
+        text = buf.getvalue()
+        check("runs with --vtac --allow-test", rc == 0, text.splitlines()[-1] if text else "")
         check("VTaC windows counted, test split held out",
               "12 VT windows for training from 4 patients, 6 held out" in text,
               [l for l in text.splitlines() if l.startswith("VTaC")])
-        check("each candidate also scored with VTaC added", "+ VTaC" in text)
-        check("VTaC test split scored separately", "VTaC test split" in text)
+        check("VTaC test split scored separately", "VTaC test split: share of its confirmed VT" in text)
 
     print("\n" + ("ALL CHECKS PASSED" if ok else "FAILURES ABOVE"))
     return 0 if ok else 1

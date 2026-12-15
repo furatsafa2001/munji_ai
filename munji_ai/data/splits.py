@@ -56,6 +56,16 @@ def _mitdb_split(name: str) -> tuple[str, list | None]:
                      f"set; config.MITDB_* needs updating")
 
 
+def split_of(key: str, name: str) -> str:
+    """One record's split, as build() gives it: MITDB by the de Chazal division (_mitdb_split), a dataset registered
+    with role "val" whole in test, every other one by its patient's hash. Raises for an unknown dataset or a name
+    its pattern does not read (test_guard refuses those)."""
+    ds = get(key)
+    if key == "mitdb":
+        return _mitdb_split(name)[0]
+    return "test" if ds.role == "val" else assign(_patient_id(ds, name))
+
+
 def build(datasets: list[str], root: Path | None = None) -> dict:
     """Map every record in the given datasets to a split.
 
@@ -74,13 +84,11 @@ def build(datasets: list[str], root: Path | None = None) -> dict:
         recs = list_records(key) if root is None else list_records(key, root)
         for name in recs:
             pid = _patient_id(ds, name)
-            entry = {"dataset": key, "record": name, "patient": pid}
+            entry = {"dataset": key, "record": name, "patient": pid, "split": split_of(key, name)}
             if key == "mitdb":
-                entry["split"], stages = _mitdb_split(name)
+                stages = _mitdb_split(name)[1]
                 if stages:
                     entry["stages"] = stages
-            else:
-                entry["split"] = "test" if ds.role == "val" else assign(pid)
             manifest[f"{key}/{name}"] = entry
     _assert_disjoint(manifest)
     return manifest
@@ -133,7 +141,11 @@ def load(path: Path | None = None) -> dict:
 def records_in(manifest: dict, split: str, dataset: str | None = None,
                stage: str | None = None) -> list[str]:
     """Records in a split. Stage-limited entries (MITDB DS1, beat only) are
-    returned only when that stage asks, so no other caller sees them."""
+    returned only when that stage asks, so no other caller sees them. The test
+    split only when it is open (test_guard)."""
+    from .test_guard import check_split
+
+    check_split(split, f"splits.records_in({dataset or 'every dataset'})")
     return sorted(
         e["record"] for e in manifest.values()
         if e["split"] == split and (dataset is None or e["dataset"] == dataset)

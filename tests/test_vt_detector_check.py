@@ -52,7 +52,8 @@ def main() -> int:
         raw, cache, folds = tmp / "raw", tmp / "cache", tmp / "folds"
         for d in (raw / "vfdb", raw / "nsrdb", cache, folds):
             d.mkdir(parents=True)
-        for name, kind in (("418", "VF"), ("419", "VT")):
+        # record names from the train split: the test split stays closed (munji_ai/data/test_guard.py)
+        for name, kind in (("420", "VF"), ("419", "VT")):
             n = fs * 60
             x = rng.normal(0, 0.01, n)
             beats(x, fs, 0.5, 10, 70, 0.01)
@@ -72,7 +73,7 @@ def main() -> int:
                     fmt=["16"], write_dir=str(raw / "nsrdb"))
         wfdb.wrann("16265", "atr", np.arange(125, fs * 599, 208), symbol=["N"] * len(np.arange(125, fs * 599, 208)),
                    write_dir=str(raw / "nsrdb"))
-        rec = np.array(["418", "419", "16265"])
+        rec = np.array(["420", "419", "16265"])
         ds = np.array(["vfdb", "vfdb", "nsrdb"])
         np.savez(cache / "shockable_train.npz", X=np.zeros((3, 1250), np.float16),
                  y=np.array(["shockable"] * 3), dataset=ds, patient=rec, record=rec,

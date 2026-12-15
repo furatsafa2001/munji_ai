@@ -65,7 +65,8 @@ def fake_world(tmp: Path) -> dict:
     rng = np.random.default_rng(0)
 
     fs = 250
-    for k, name in enumerate(("418", "419")):
+    # record names from the train split: the test split stays closed (munji_ai/data/test_guard.py)
+    for k, name in enumerate(("420", "419")):
         x = ecg(240, fs, seed=k)
         vf = slice(80 * fs, 160 * fs)                         # 80 s of "VF"
         x[vf] = np.sin(2 * np.pi * 5 * np.arange(vf.stop - vf.start) / fs)
@@ -84,7 +85,7 @@ def fake_world(tmp: Path) -> dict:
                aux_note=["(N", "(AFIB", "(N"], write_dir=str(raw / "ltafdb"))
 
     # shockable cache and out-of-fold file (as tests/test_shockable_report.py)
-    rec = np.array(["418"] * 8 + ["16265"] * 8 + ["419"] * 8 + ["16272"] * 8)
+    rec = np.array(["420"] * 8 + ["16265"] * 8 + ["419"] * 8 + ["16272"] * 8)
     dset = np.array(["vfdb"] * 8 + ["nsrdb"] * 8 + ["vfdb"] * 8 + ["nsrdb"] * 8)
     y = np.array((["shockable"] * 4 + ["not_shockable"] * 4 + ["not_shockable"] * 8) * 2)
     off = np.tile(np.arange(8) * 625 * 4, 4)
@@ -229,7 +230,7 @@ def main() -> int:
                                           folder=keep)
         (per_a, thr_a, rule_a), _ = quiet(R.run_model, "rhythm", w["rm"], w["cache"], raw, device, folder=keep)
         check("every recording of the out-of-fold files scored",
-              sorted(per_s) == [("nsrdb", "16265"), ("nsrdb", "16272"), ("vfdb", "418"), ("vfdb", "419")]
+              sorted(per_s) == [("nsrdb", "16265"), ("nsrdb", "16272"), ("vfdb", "419"), ("vfdb", "420")]
               and sorted(per_a) == [("ltafdb", "00"), ("nsrdb", "16265")], f"{sorted(per_s)} {sorted(per_a)}")
 
         nets = far.load_fold_models(w["sm"], device)
@@ -283,13 +284,13 @@ def main() -> int:
             (again, _, _), text = quiet(R.run_model, "shockable", w["sm"], w["cache"], raw, device, folder=keep)
             check("started again: nothing read again, the same results",
                   not calls and again == per_s and "(kept)" in text, f"{len(calls)} read")
-            (keep / "shockable" / "vfdb__418.json").unlink()
+            (keep / "shockable" / "vfdb__420.json").unlink()
             (keep / "shockable" / "nsrdb__16272.json").write_text("{", encoding="utf-8")
             (keep / "shockable" / "nsrdb__16265.part").write_text("half", encoding="utf-8")
             calls.clear()
             (again, _, _), _ = quiet(R.run_model, "shockable", w["sm"], w["cache"], raw, device, folder=keep)
             check("a missing and a broken result are made again, nothing else",
-                  sorted(calls) == [("nsrdb", "16272"), ("vfdb", "418")] and again == per_s, str(sorted(calls)))
+                  sorted(calls) == [("nsrdb", "16272"), ("vfdb", "420")] and again == per_s, str(sorted(calls)))
             real_decision = R.decision
             R.decision = lambda m: (real_decision(m)[0] + 0.01, real_decision(m)[1])
             calls.clear()

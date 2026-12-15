@@ -148,6 +148,8 @@ def main(argv=None) -> int:
     ap.add_argument("--raw", type=Path, default=RAW_DIR)
     ap.add_argument("--vtac", type=Path, default=None,
                     help="data/cache/vtac_windows.npz: add confirmed VT from ICU monitors")
+    ap.add_argument("--allow-test", action="store_true",
+                    help="with --vtac, also score VTaC's test patients (held out from MUNJI's final test too)")
     a = ap.parse_args(argv)
 
     ck = torch.load(a.checkpoint, map_location="cpu", weights_only=False)
@@ -189,8 +191,15 @@ def main(argv=None) -> int:
     if a.vtac is not None:
         v_raw, v_groups, v_split = vtac_windows(a.vtac)
         dev = np.isin(v_split, ["train", "val"])
+        if a.allow_test:
+            from ..data import test_guard
+            test_guard.allow("vf_vt_feasibility.py --vtac --allow-test (VTaC's test patients)")
+        else:                                    # VTaC's test patients are not read (data/test_guard.py)
+            v_raw = [x for x, d in zip(v_raw, dev) if d]
+            v_groups, v_split, dev = v_groups[dev], v_split[dev], np.ones(int(dev.sum()), bool)
+        held = f"{int((~dev).sum()):,} held out (its test split)" if a.allow_test else "its test split not read"
         print(f"VTaC        {int(dev.sum()):,} VT windows for training from "
-              f"{len(set(v_groups[dev])):,} patients, {int((~dev).sum()):,} held out (its test split)")
+              f"{len(set(v_groups[dev])):,} patients, {held}")
         vf_ = np.stack([features(x) for x in v_raw])
         ve_ = embeddings(model, np.stack([normalize(x) for x in v_raw]))
         extra = {"features": (vf_[dev], vf_[~dev]), "embeddings": (ve_[dev], ve_[~dev]),
@@ -216,7 +225,9 @@ def main(argv=None) -> int:
         if best is None or a_ > best[1]:
             best = (name, a_)
 
-    if extra:
+    if extra and not a.allow_test:
+        print("\nVTaC test split: not read (held out for the final test; --allow-test opens it)")
+    elif extra:
         print(f"\nVTaC test split: share of its confirmed VT called VT")
         for fs_name, kind in plan:
             clf = make_clf(kind)

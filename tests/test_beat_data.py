@@ -7,6 +7,7 @@ data/raw/incartdb is present, the INCART patient table is also checked against
 the record headers themselves.
 """
 
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -86,9 +87,20 @@ def main():
         check("records_in: no other caller does",
               S.records_in(m, "train", "mitdb") == []
               and S.records_in(m, "val", "mitdb", stage="rhythm") == [])
-        check("records_in: test unchanged for every caller",
-              set(S.records_in(m, "test", "mitdb")) == by("test")
-              and set(S.records_in(m, "test", "mitdb", stage="rhythm")) == by("test"))
+        from munji_ai.data import test_guard as TG
+        try:
+            S.records_in(m, "test", "mitdb")
+            closed = False
+        except TG.TestSplitRefused:
+            closed = True
+        check("records_in: the test split refused while it is closed (data/test_guard.py)", closed)
+        TG.allow("tests/test_beat_data.py: records_in on a made-up manifest")
+        try:
+            check("records_in: test unchanged for every caller, once open",
+                  set(S.records_in(m, "test", "mitdb")) == by("test")
+                  and set(S.records_in(m, "test", "mitdb", stage="rhythm")) == by("test"))
+        finally:
+            os.environ.pop(TG.ENV, None)
         (Path(d) / "mitdb" / "999.hea").write_text("")
         try:
             S.build(["mitdb"], root=Path(d))

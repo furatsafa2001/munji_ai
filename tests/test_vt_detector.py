@@ -66,7 +66,7 @@ def main() -> int:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = vd.main(["--vtac", str(tmp / "vtac.npz"), "--epochs", "3", "--folds", "3",
-                          "--device", "cpu", "--out", str(tmp / "out")])
+                          "--device", "cpu", "--out", str(tmp / "out"), "--allow-test"])
         text = buf.getvalue()
         saved = tmp / "out" / "vt_detector.pt"
         check("runs end to end and saves", rc == 0 and saved.exists(), text.splitlines()[-1])
@@ -99,6 +99,9 @@ def main() -> int:
               text.splitlines()[0] if text else "")
         check("reports VT against baseline rhythm separately",
               "against the patients' baseline rhythm" in text and "baseline rhythm called VT" in text)
+        check("without --allow-test, VTaC's test patients are left out and no test AUC is given",
+              "VTaC's test patients left out" in text and "VTaC test split" not in text
+              and "left out here (--allow-test)" in text and "test AUC" not in text)
 
         print("\nWith Holter VT, VF and other windows\n")
         rng2 = np.random.default_rng(5)

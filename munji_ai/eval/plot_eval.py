@@ -348,6 +348,9 @@ def main(argv=None) -> int:
               "Once you have looked at it, it is no longer held out. Use val\n"
               "for anything you intend to act on.")
         return 1
+    if a.split == "test":
+        from ..data import test_guard
+        test_guard.allow("plot_eval.py --split test --yes-touch-test")
 
     cfg = STAGES[a.stage]
     positive = cfg["positive"]

@@ -120,7 +120,7 @@ def main() -> int:
         (per_s, thr_s, rule_s), _ = T.quiet(W.run_model, "shockable", w["sm"], w["cache"], raw, device, folder=keep)
         (per_a, thr_a, rule_a), _ = T.quiet(W.run_model, "rhythm", w["rm"], w["cache"], raw, device, folder=keep)
         check("every recording of the out-of-fold files scored",
-              sorted(per_s) == [("nsrdb", "16265"), ("nsrdb", "16272"), ("vfdb", "418"), ("vfdb", "419")]
+              sorted(per_s) == [("nsrdb", "16265"), ("nsrdb", "16272"), ("vfdb", "419"), ("vfdb", "420")]
               and sorted(per_a) == [("ltafdb", "00"), ("nsrdb", "16265")])
         check("each recording: the two look-aheads and the chip column",
               all(list(r["variants"]) == ["w2", "w4", "chip"] for r in list(per_s.values()) + list(per_a.values())))
@@ -176,10 +176,10 @@ def main() -> int:
             (again, _, _), text = T.quiet(W.run_model, "shockable", w["sm"], w["cache"], raw, device, folder=keep)
             check("started again: nothing read again, the same results",
                   not calls and again == per_s and "(kept)" in text, f"{len(calls)} read")
-            (keep / "shockable" / "vfdb__418.json").unlink()
+            (keep / "shockable" / "vfdb__420.json").unlink()
             calls.clear()
             (again, _, _), _ = T.quiet(W.run_model, "shockable", w["sm"], w["cache"], raw, device, folder=keep)
-            check("a missing result is made again, nothing else", calls == [("vfdb", "418")] and again == per_s,
+            check("a missing result is made again, nothing else", calls == [("vfdb", "420")] and again == per_s,
                   str(calls))
             calls.clear()
             T.quiet(W.run_model, "shockable", w["sm"], w["cache"], raw, device, looks=(2.0, 3.0), folder=keep)

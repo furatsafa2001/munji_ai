@@ -89,11 +89,8 @@ def main(argv=None) -> int:
 
     from munji_ai.data.loader import list_records, load_record
     from munji_ai.data import splits
-    try:
-        manifest = splits.load()
-        test = {(e["dataset"], e["record"]) for e in manifest.values() if e["split"] == "test"}
-    except Exception:
-        test = set()
+    manifest = splits.load()                 # fails closed: no manifest, no run (munji_ai/data/test_guard.py)
+    test = {(e["dataset"], e["record"]) for e in manifest.values() if e["split"] == "test"}
 
     Xtr, ytr = fragments(a.root)
     print(f"train   Fragment Database: VT {ytr.sum()}, VF {(ytr == 0).sum()} fragments")

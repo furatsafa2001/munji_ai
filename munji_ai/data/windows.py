@@ -441,7 +441,14 @@ def build_stage(stage: str, manifest: dict, out_dir: Path | None = None,
     cap = C.MAX_WINDOWS_PER_PATIENT[stage]
     written: dict[str, Path] = {}
 
+    from .test_guard import allowed
+
     for split in ("train", "val", "test"):
+        if split == "test" and not allowed():
+            # The test split is read once, at the final end-to-end test (test_guard): no test cache before it.
+            if verbose:
+                print(f"  {stage}: no test cache (the test split is closed; test_guard)")
+            continue
         # in_stage: MITDB DS1 is marked beat-only and no other stage reads it.
         entries = [e for e in manifest.values()
                    if e["split"] == split and e["dataset"] in datasets
@@ -599,6 +606,9 @@ def print_beat_composition(Y, datasets, patients) -> None:
 
 def load_cache(stage: str, split: str, cache_dir: Path | None = None,
                check_hash: bool = True) -> dict:
+    from .test_guard import check_split
+
+    check_split(split, f"load_cache({stage!r})")
     p = Path(cache_dir or C.CACHE_DIR) / f"{stage}_{split}.npz"
     if not p.exists():
         raise FileNotFoundError(f"{p} missing — run build_stage({stage!r}) first")

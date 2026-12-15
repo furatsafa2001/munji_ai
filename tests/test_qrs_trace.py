@@ -151,7 +151,7 @@ def main() -> int:
 
     print("\nPicking the pictures\n")
     check("the patient behind a record", M.patient_of("icentia_new/p08717_s00") == "p08717"
-          and M.patient_of("edb/e0103") == "e0103")
+          and M.patient_of("edb/e0105") == "e0105")
     items = [(f"icentia_new/p0{k:04d}_s00", 0) for k in range(10)] + [("icentia_new/p00000_s10", 0)]
     pick = M.spread(items, 3)
     check("spread: one alert a patient, the first, last and middle patients",
@@ -232,12 +232,13 @@ def main() -> int:
         a0 = int(100.25 * FS)                           # between two labels, 290 ms or more from each
         sig[a0:a0 + int(0.25 * FS)] += 2.0 * np.sin(2 * np.pi * 3 * np.arange(int(0.25 * FS)) / FS)
         beats = np.round(tt * FS).astype(np.int64)
-        wfdb.wrsamp("e0103", fs=FS, units=["mV"], sig_name=["V5"], p_signal=sig[:, None], fmt=["16"],
+        # record names from the train split: the test split stays closed (munji_ai/data/test_guard.py)
+        wfdb.wrsamp("e0105", fs=FS, units=["mV"], sig_name=["V5"], p_signal=sig[:, None], fmt=["16"],
                     write_dir=str(raw / "edb"))
-        wfdb.wrann("e0103", "atr", sample=beats, symbol=["N"] * len(beats), write_dir=str(raw / "edb"))
+        wfdb.wrann("e0105", "atr", sample=beats, symbol=["N"] * len(beats), write_dir=str(raw / "edb"))
         s = int(100.0 * FS)
         lab = [int(v) for v in beats[(beats >= s) & (beats < s + M.WIN)] - s]
-        left = {"records": {"edb/e0103": {"size_mv": 0.35, "left": [
+        left = {"records": {"edb/e0105": {"size_mv": 0.35, "left": [
             {"t": 140.0, "family": "absence", "start": s, "labels": lab},
             {"t": 240.0, "family": "brady", "start": int(200 * FS), "labels": []}]},
             "edb/e0104": {"size_mv": None, "left": []}}}
@@ -249,9 +250,9 @@ def main() -> int:
         args[1] = str(lf)
         rc = M.main(args)
         res = json.loads((out / M.OUT_FILE).read_text()) if (out / M.OUT_FILE).exists() else {}
-        rs = res.get("records", {}).get("edb/e0103", [])
+        rs = res.get("records", {}).get("edb/e0105", [])
         check("it runs: one record (the one with alerts), both alerts read, written only to --out",
-              rc == 0 and len(rs) == 2 and list(res["records"]) == ["edb/e0103"]
+              rc == 0 and len(rs) == 2 and list(res["records"]) == ["edb/e0105"]
               and all(snapshot(d) == v for d, v in before.items()), f"rc {rc}, notes {res.get('notes')}")
         check("the artifact window: the size rule, undone, the labels as alerts_left.json has them",
               rs and rs[0]["main"] == "size rule" and rs[0]["undone"] and rs[0]["labels_as_left"], f"{rs[:1]}")

@@ -106,11 +106,19 @@ def main(argv=None) -> int:
     ap.add_argument("--vtac", type=Path, default=Path("data/cache/vtac_windows.npz"))
     ap.add_argument("--checkpoint", type=Path,
                     default=Path("checkpoints/shockable_final/shockable_net.pt"))
+    ap.add_argument("--allow-test", action="store_true",
+                    help="score VTaC's test patients (held out from MUNJI's final test too; data/test_guard.py)")
     a = ap.parse_args(argv)
 
     raw, ev, y, grp, split, bpm = event_windows(a.vtac)
     dev = np.isin(split, ["train", "val"])
     test = split == "test"
+    if a.allow_test:
+        from ..data import test_guard
+        test_guard.allow("vt_detect_feasibility.py --allow-test (VTaC's test patients)")
+    else:
+        test = np.zeros_like(test)
+        print("VTaC's test patients left out: held out for the final test (--allow-test opens them)")
     n_ev = lambda m, v: len(np.unique(ev[m & (y == v)]))
     print(f"events      true VT {n_ev(dev, 1):,} + {n_ev(test, 1):,} test, "
           f"false alarms {n_ev(dev, 0):,} + {n_ev(test, 0):,} test")
@@ -176,6 +184,9 @@ def main(argv=None) -> int:
         (_, n_slow), (_, n_fast) = rate_aucs(test, ps)
         print(f"  test VT events by measured rate: under 150 bpm {n_slow}, 150 and above {n_fast}")
 
+    if not test.any():
+        print("\nthe verdict is read on VTaC's test patients, left out here (--allow-test)")
+        return 0
     print(f"\nbest on the test split: {best[0]}, event AUC {best[1]:.3f}")
     print("worth building a VT detector" if best[1] >= 0.85 else
           "not enough to build on yet")

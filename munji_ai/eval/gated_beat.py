@@ -1,7 +1,9 @@
 """Measure the beat segmenter on the windows the quality gate would pass.
 
-    python -m munji_ai.eval.gated_beat --cache data/cache
-    python -m munji_ai.eval.gated_beat --cache data/cache --split test
+    python -m munji_ai.eval.gated_beat --cache data/cache                  # the val split
+
+--split test is refused unless MUNJI_ALLOW_TEST holds the reason: the test split is opened once, for
+the final end-to-end test (munji_ai/data/test_guard.py).
 
 Reads only. Trains nothing, writes nothing.
 

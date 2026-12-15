@@ -93,8 +93,10 @@ data are not in the repository). A red mark on a commit means a test failed.
 The test split is held out. Model and threshold decisions use
 cross-validation and validation results only. The test split is used once,
 for an end-to-end test of all models together after conversion to the
-deployment format. Scripts that can read it require an explicit flag
-(for example `--allow-test`).
+deployment format. One guard keeps it closed where every script reads
+data (`munji_ai/data/test_guard.py`: `load_record`, `records_in`,
+`load_cache`), and fails closed; a script opens it only with its own
+`--allow-test` or `MUNJI_ALLOW_TEST` set to the reason (`docs/test_split.md`).
 
 ## Experimental
 

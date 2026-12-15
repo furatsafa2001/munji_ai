@@ -440,6 +440,12 @@ def main():
         print(f"quality gate {a.gate_ckpt}: a window is usable at mean P(usable) >= "
               f"{C.GATE_MIN_P['rhythm']} (engine only; the reference is never gated)")
 
+    if "test" in a.splits and not a.allow_test:
+        print("--splits test needs --allow-test (the final evaluation only)")
+        return 1
+    if a.allow_test:
+        from ..data import test_guard
+        test_guard.allow("eval_rules_holter.py --allow-test (the final evaluation)")
     use = set(a.splits) | ({"test"} if a.allow_test else set())
     manifest = S.load(a.splits_file)
     for ds in a.datasets:

@@ -43,7 +43,8 @@ def main() -> int:
         raw, cache, folds = tmp / "raw", tmp / "cache", tmp / "folds"
         for d in (raw / "vfdb", raw / "fantasia", cache, folds):
             d.mkdir(parents=True)
-        for name, kind in (("418", "VF"), ("419", "VT")):
+        # record names from the train split: the test split stays closed (munji_ai/data/test_guard.py)
+        for name, kind in (("420", "VF"), ("419", "VT")):
             n = fs * 90
             x = rng.normal(0, 0.01, n)
             beats(x, fs, 0.5, 30, 70, 0.01)
@@ -59,9 +60,9 @@ def main() -> int:
                        aux_note=["(N", f"({kind}", "(N"], write_dir=str(raw / "vfdb"))
         x = rng.normal(0, 0.01, fs * 120)
         beats(x, fs, 0.5, 120, 65, 0.01)
-        wfdb.wrsamp("f1o01", fs=fs, units=["mV"], sig_name=["ECG"], p_signal=x[:, None],
+        wfdb.wrsamp("f1o02", fs=fs, units=["mV"], sig_name=["ECG"], p_signal=x[:, None],
                     fmt=["16"], write_dir=str(raw / "fantasia"))
-        rec = np.array(["418", "419", "f1o01"])
+        rec = np.array(["420", "419", "f1o02"])
         ds = np.array(["vfdb", "vfdb", "fantasia"])
         np.savez(cache / "shockable_train.npz", X=np.zeros((3, 1250), np.float16),
                  y=np.array(["shockable"] * 3), dataset=ds, patient=rec, record=rec,
@@ -81,7 +82,7 @@ def main() -> int:
     check("runs and saves", rc == 0 and d["X"].shape[1] == 2500, d["X"].shape)
     check("VT, VF and other all present", {"VT", "VF", "other"} <= set(lab), sorted(set(lab)))
     check("unannotated recording counts as other", set(lab[d["dataset"] == "fantasia"]) == {"other"})
-    check("other capped per record", int((lab[d["group"] == "fantasia:f1o01"] == "other").sum()) <= 5)
+    check("other capped per record", int((lab[d["group"] == "fantasia:f1o02"] == "other").sum()) <= 5)
     check("slow VT measured under 150 bpm", np.nanmedian(d["bpm"][lab == "VT"]) < 150,
           f"{np.nanmedian(d['bpm'][lab == 'VT']):.0f} bpm")
 

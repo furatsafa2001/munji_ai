@@ -59,12 +59,13 @@ def main() -> int:
     print("\nIntervals from annotated records\n")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         fs = 250
-        rec = fake_record(tmp, "vfdb", "418", ["(N", "(VF", "(N"],
+        # record names from the train split: the test split stays closed (munji_ai/data/test_guard.py)
+        rec = fake_record(tmp, "vfdb", "420", ["(N", "(VF", "(N"],
                           [10, 20 * fs, 40 * fs])
         labs = [lab for _, _, lab in rhythm_intervals(rec)]
         check('a "(VF" episode becomes a VF interval', labs == ["NSR", "VF", "NSR"],
               ", ".join(labs))
-        rec = fake_record(tmp, "edb", "e0103",
+        rec = fake_record(tmp, "edb", "e0105",
                           ["(N", "(ST0+", "(VT", "(T1-", "(N"],
                           [10, 10 * fs, 20 * fs, 25 * fs, 40 * fs])
         iv = rhythm_intervals(rec)

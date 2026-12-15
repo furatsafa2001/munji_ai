@@ -214,6 +214,8 @@ def main(argv=None) -> int:
                     default=Path("checkpoints/shockable_final/shockable_net.pt"))
     ap.add_argument("--init", choices=["scratch", "shockable"], default="scratch")
     ap.add_argument("--augment", action="store_true")
+    ap.add_argument("--allow-test", action="store_true",
+                    help="score VTaC's test patients (held out from MUNJI's final test too; data/test_guard.py)")
     ap.add_argument("--window", type=float, default=10.0, help="seconds")
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--batch", type=int, default=64)
@@ -238,6 +240,12 @@ def main(argv=None) -> int:
         kind = np.concatenate([kind, np.array(["baseline"] * len(Xb))])
         print(f"baseline    {len(Xb):,} slices of patients' own rhythm as negatives")
     dev, test = np.isin(s, ["train", "val"]), s == "test"
+    if a.allow_test:
+        from ..data import test_guard
+        test_guard.allow("vt_detector.py --allow-test (VTaC's test patients)")
+    else:
+        test = np.zeros_like(test)
+        print("VTaC's test patients left out: held out for the final test (--allow-test opens them)")
     W = yw = gw = lw = bw = None
     if a.holter is not None:
         h = np.load(a.holter)
@@ -315,7 +323,10 @@ def main(argv=None) -> int:
                 "baseline": a.baseline is not None, "holter": a.holter is not None,
                 "dev_auc": auc(yd, oof)}, a.out / "vt_detector.pt")
     print(f"\nsaved {a.out / 'vt_detector.pt'}")
-    print(f"test AUC {best:.3f}: " + ("worth building on" if best >= 0.85 else "not enough yet"))
+    if not test.any():
+        print("the verdict is read on VTaC's test patients, left out here (--allow-test)")
+    else:
+        print(f"test AUC {best:.3f}: " + ("worth building on" if best >= 0.85 else "not enough yet"))
     return 0
 
 

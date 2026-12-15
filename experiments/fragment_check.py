@@ -90,12 +90,12 @@ def bootstrap(y, p, g, n=2000, seed=0):
 
 
 def test_split_records() -> set:
-    try:
-        from munji_ai.data import splits
-        m = splits.load()
-        return {e["record"] for e in m.values() if e["dataset"] == "vfdb" and e["split"] == "test"}
-    except Exception:
-        return set()
+    """VFDB's test-split records, from the split manifest. Fails closed: with no manifest the run stops, where it
+    once went on with none left out (the pipeline review, item 29; munji_ai/data/test_guard.py also refuses them)."""
+    from munji_ai.data import splits
+
+    m = splits.load()
+    return {e["record"] for e in m.values() if e["dataset"] == "vfdb" and e["split"] == "test"}
 
 
 def main(argv=None) -> int:

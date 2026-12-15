@@ -42,9 +42,17 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cache", type=Path, default=CACHE_DIR)
     ap.add_argument("--save", type=Path, default=None)
-    ap.add_argument("--split", default="test", choices=("val", "test"),
-                    help="evaluate on val while iterating; test once, at the end")
+    ap.add_argument("--split", default="val", choices=("val", "test"),
+                    help="evaluate on val while iterating; test once, at the end (with --allow-test)")
+    ap.add_argument("--allow-test", action="store_true",
+                    help="open the held-out test split: the final evaluation only (data/test_guard.py)")
     a = ap.parse_args(argv)
+    if a.split == "test":
+        if not a.allow_test:
+            print("--split test needs --allow-test (the final evaluation only)")
+            return 1
+        from ..data import test_guard
+        test_guard.allow("eval_quality.py --split test --allow-test (the final evaluation)")
 
     from ..models.sqi_baseline import SQIBaseline
 

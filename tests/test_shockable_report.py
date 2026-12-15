@@ -72,7 +72,8 @@ def main() -> int:
             d.mkdir(parents=True)
 
         fs = 250
-        for k, name in enumerate(("418", "419")):
+        # record names from the train split: the test split stays closed (munji_ai/data/test_guard.py)
+        for k, name in enumerate(("420", "419")):
             x = ecg(240, fs, seed=k)
             vf = slice(80 * fs, 160 * fs)                     # 80 s of "VF"
             x[vf] = np.sin(2 * np.pi * 5 * np.arange(vf.stop - vf.start) / fs)
@@ -87,7 +88,7 @@ def main() -> int:
                         p_signal=np.stack([x, x], 1), fmt=["16", "16"],
                         write_dir=str(raw / "nsrdb"))
 
-        rec = np.array(["418"] * 8 + ["16265"] * 8 + ["419"] * 8 + ["16272"] * 8)
+        rec = np.array(["420"] * 8 + ["16265"] * 8 + ["419"] * 8 + ["16272"] * 8)
         dset = np.array(["vfdb"] * 8 + ["nsrdb"] * 8 + ["vfdb"] * 8 + ["nsrdb"] * 8)
         y = np.array((["shockable"] * 4 + ["not_shockable"] * 4 + ["not_shockable"] * 8) * 2)
         off = np.tile(np.arange(8) * 625 * 4, 4)

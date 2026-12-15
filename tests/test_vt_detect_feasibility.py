@@ -57,10 +57,20 @@ def main() -> int:
                  lead=np.array(["V"] * len(X)))
         torch.manual_seed(0)
         torch.save({"state_dict": build().state_dict()}, tmp / "s.pt")
+        args = ["--vtac", str(tmp / "vtac.npz"), "--checkpoint", str(tmp / "s.pt")]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = vd.main(["--vtac", str(tmp / "vtac.npz"), "--checkpoint", str(tmp / "s.pt")])
+            rc = vd.main(args)
+        closed = buf.getvalue()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc_open = vd.main(args + ["--allow-test"])
         text = buf.getvalue()
+    check("without --allow-test: runs, VTaC's test patients left out, no verdict",
+          rc == 0 and "true VT 30 + 0 test, false alarms 30 + 0 test" in closed
+          and "left out here (--allow-test)" in closed and "best on the test split" not in closed,
+          [l for l in closed.splitlines() if l.startswith("events")])
+    rc = rc_open
     check("runs end to end", rc == 0 and "event-level AUC" in text, text.splitlines()[-1])
     check("counts events and patients", "true VT 30 + 10 test, false alarms 30 + 10 test" in text,
           [l for l in text.splitlines() if l.startswith("events")])

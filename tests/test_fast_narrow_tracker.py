@@ -320,7 +320,8 @@ def real(keys, update=False) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--records", nargs="*", default=["cudb:cu01", "vfdb:426", "vfdb:607"],
+    # cu02, not cu01: cu01 is in the test split (munji_ai/data/test_guard.py)
+    ap.add_argument("--records", nargs="*", default=["cudb:cu02", "vfdb:426", "vfdb:607"],
                     help="dataset:record; shdbaf from data/shdbaf")
     ap.add_argument("--template-update", action="store_true",
                     help="the real records also with the template update on (tracker = experiment --template-update)")
