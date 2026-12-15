@@ -698,13 +698,19 @@ BEAT_CHECK = True
 # engine's own rules run on the beat model's beats. Why: every false
 # tachycardia alert on the 300 new Icentia11k patients was beats counted on
 # top of the real ones, 39 T waves and 14 noise of 54
-# (experiments/tachy_false_why.py, ours). It passed its bars, fixed before the
-# run (experiments/tachy_check_eval.py, ours): false tachycardia alerts on
-# those patients 54 -> 9 in 341 h (3.81 -> 0.63 per 24 h), and none of the 64
-# true alerts matched without it lost (SHDB-AF, fast and real: 55; LTAFDB val:
-# 9). tachy_rules_eval.py's bar F (0.5 per 24 h) is still not met. Sustained
-# tachycardia alerts then wait 10 to 17.5 s more, as brady and pause alerts
-# do. Works only with BEAT_CHECK on.
+# (experiments/tachy_false_why.py, ours). With beat model v2 it passed its
+# bars, fixed before the run (experiments/tachy_check_eval.py, ours): false
+# tachycardia alerts on those patients 54 -> 9 in 341 h (3.81 -> 0.63 per
+# 24 h), and none of the 64 true alerts matched without it lost (SHDB-AF, fast
+# and real: 55; LTAFDB val: 9). With v3, the model the app ships (15 December
+# 2026, the same data and bars, ours): none of the 64 lost, but 54 -> 42
+# (2.96 per 24 h), so its bar D (at most half) fails. It stays on by the
+# team's decision (15 December 2026): it loses no true alert here and sends
+# 22% fewer false ones. The false tachycardia alerts stay open:
+# tachy_rules_eval.py's bar F (0.5 per 24 h) is not met. Sustained
+# tachycardia alerts then wait 10 to 17.5 s more (median 12.5,
+# experiments/tachy_check_app.py, v3), as brady alerts do. Works only with
+# BEAT_CHECK on.
 BEAT_CHECK_TACHY = True
 # The same check before a pause finding: off since 15 December 2026, the
 # team's decision (docs/beat_check_pause.md). The beat model can count a

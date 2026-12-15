@@ -44,6 +44,24 @@ Pass (fixed before running), all must hold:
 Expected, written before the run: all hold. tests/test_beat_check.py's chain test with the tachycardia check gives
 the rule's alerts exactly on built records; the tachycardia alerts wait 10 to 17.5 s.
 
+Run again with beat model v3 (written 15 December 2026, before the run), on tachy_check_eval.py's v3 run:
+    caffeinate -i python experiments/tachy_check_app.py --measured checkpoints/tachy_check_v3/tachy_check_eval.json \
+        --out checkpoints/tachy_check_v3
+The decision layer runs with the pause check on (DecisionConfig(beat_check_pause=True)), as the rule measured it;
+the app checks no pause since 15 December 2026 (config.BEAT_CHECK_PAUSE), which leaves the tachycardia alerts as
+they are. Expected (ours): all hold, as before.
+Result with v3 (15 December 2026, 384 s, ours): PASS, all hold, as expected.
+    A. units not run and the beat model's errors 0; runs not as tachy_check_eval.py measured them 0.
+    B. alerts: the rule 500, the app 493, the same 492; a pause just before an asystole already sent 8; an asystole
+       told twice 1.
+    C. false tachycardia alerts on the new patients (341 h): today 54 (3.81 per 24 h), the rule 42 (2.96), the app 42
+       (2.96). REAL alerts: 65, of which the rule matches 64 and the app 64 (the one left is not matched today
+       either; tachy_check_eval.py's K: 64 matched today, none lost).
+    D. no asystole sent late; the longest wait 17.5 s.
+    The sustained tachycardia alerts waited 10.0 to 17.5 s, median 12.5 (127 alerts).
+tachy_check_eval.py's bar D failed on the same run (54 -> 42, not at most half); the check stays on by the team's
+decision (config.BEAT_CHECK_TACHY).
+
 Reads only (tachy_check_eval.py's results, and what tachy_rules_eval.py and shdb_tachy_eval.py fetched and wrote);
 writes checkpoints/tachy_check/tachy_check_app.json (--out).
 """

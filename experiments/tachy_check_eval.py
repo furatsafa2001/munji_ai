@@ -43,6 +43,29 @@ Expected, written before the run: K holds (the beat model sees the QRS of fast A
 and much of the noise dropped, as the beat model marks QRS only. F may still fail, on noise the beat model also
 reads as beats and on windows it did not cover whole.
 
+Run again with beat model v3 (written 15 December 2026, before the run; the pipeline review's item 3): on the
+machine this ran on before, the beat model may have been v2 (experiments/beat_check_v3_eval.py, why), and the app
+ships v3. beat_check_v3_eval.py measured brady and pause with v3, but its tachycardia counts did not go through this
+check (its `checked` has no tachycardia part), so this check on v3 has not been measured. The same data, the same
+bars, nothing changed; the checkpoints are the app's (app_reference.checkpoint_check passed first), and the results
+go to a folder of their own, so the earlier ones stay:
+    caffeinate -i python experiments/tachy_check_eval.py --out checkpoints/tachy_check_v3
+Expected (ours): A, K and D hold, as before: of the REAL alerts the app matches today, the check loses none, and the
+false tachycardia alerts on the new patients come to at most half of today's (before: 54 -> 9 in 341 h, 3.81 -> 0.63
+per 24 h). F (0.5 per 24 h) is reported. If K fails, the tachycardia check is the team's decision before the test
+split, as the pause check was.
+
+Result with v3 (15 December 2026, 374 s, ours): NOT as expected. A holds. K holds: of the 64 REAL alerts the app
+matches today, the check loses none. D fails: the false tachycardia alerts on the new patients come to 54 -> 42 in
+341 h (3.81 -> 2.96 per 24 h), over the bar (half of today's, 1.90). F would fail too (2.96). The verdict line is the
+one written for v2 ("FAIL: the app stays as it is"), when the app had no tachycardia check yet. With v2 the check
+left 9 of the 54; with v3 it leaves 42. Why the 42 stay is in the run's results (checkpoints/tachy_check_v3), not
+read here. experiments/tachy_check_app.py on this run: PASS (the decision layer does what was measured).
+The team's decision (15 December 2026): the tachycardia check stays on (config.BEAT_CHECK_TACHY), because it loses no
+REAL alert here and sends 22% fewer false ones, not because it passed D. No REAL alert lost of 64 still allows a loss
+of up to about 5% (95% upper bound, rule of three: 3/64; ours). The false tachycardia alerts on the new patients stay
+an open limitation (bar F, 0.5 per 24 h).
+
 Reads only (what tachy_rules_eval.py and shdb_tachy_eval.py fetched and wrote); writes checkpoints/tachy_check/
 (OUT_FILE).
 """
