@@ -18,6 +18,8 @@ Expected (written 15 December 2026, before the first run)
                   the move counted; moved by 38 samples, or its class changed, with no near tie: B1 lists it; with a
                   near tie: exempt; at a recording's end: reported apart; a window's gate mean moved across the line
                   by more than 1e-3: G1 lists it; within 1e-3: exempt
+    read_raw      a record at 333 Hz comes back at 250 Hz (60 s stays 60 s, a 10 Hz sine stays 10 Hz); one at
+                  250 Hz comes back as it is
     record_job    a built record through stand-in models (a gate that passes everything, a beat model with smooth
                   probabilities around every R peak): both filters give the same windows and the same beats as EC57
                   pairs them, each pair moved by a sample at most; every labelled beat in judged windows found both
@@ -218,7 +220,7 @@ def main() -> int:
     raw, r = raw_ecg(180.0, seed=2)
     keep_read, keep_models = M.read_raw, M.models
     try:
-        M.read_raw = lambda ds, name, raw_root: (raw, r, np.array(["N"] * len(r)))
+        M.read_raw = lambda ds, name, raw_root: (raw, r, np.array(["N"] * len(r)), FS)
         M.models = lambda g, b: stub_models()
         key, out, note = M.record_job(("edb", "made_up", "nowhere", "g.pt", "b.pt"))
     finally:
@@ -235,6 +237,21 @@ def main() -> int:
               == e["app"]["matched"] > 0, f"{e['train']['matched']} of {e['train']['labels']}")
         lines, passed, bars = M.judge({"edb/made_up": out}, [], True, [])
         check("judged: PASS", passed is True, "; ".join(x for x in lines if "->" in x))
+
+    print("read_raw")
+    keep_record = M.record
+    try:
+        t333 = np.arange(int(60 * 333)) / 333.0
+        M.record = lambda ds, name, raw_root: (np.sin(2 * np.pi * 10.0 * t333), 333, np.array([250]), np.array(["N"]))
+        x250, _, _, fs_in = M.read_raw("fantasia", "made_up", Path("nowhere"))
+        M.record = lambda ds, name, raw_root: (raw, FS, r, np.array(["N"] * len(r)))
+        same = M.read_raw("edb", "made_up", Path("nowhere"))[0]
+    finally:
+        M.record = keep_record
+    peak = np.fft.rfftfreq(len(x250), 1.0 / FS)[np.argmax(np.abs(np.fft.rfft(x250)))]
+    check("a 333 Hz record is brought to 250 Hz: 60 s, a 10 Hz sine still 10 Hz", fs_in == 333
+          and abs(len(x250) - 60 * FS) <= 1 and abs(peak - 10.0) < 0.05, f"{len(x250)} samples, {peak:.3f} Hz")
+    check("a 250 Hz record is left as it is", np.array_equal(same, raw))
 
     print("judge")
     per = {"icentia11k/a": made_record(), "edb/b": made_record(), "fantasia/c": made_record()}

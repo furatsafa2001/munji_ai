@@ -85,6 +85,22 @@ and B1 cannot pass whatever it gives, since judged windows already differ. FAIL 
     differences were inside the recordings, not at their ends. Why is not known yet: where the filters differ most is
     to be looked at, among them mains hum (the training filter's notch is at 50 Hz, the app's at 60 Hz; EDB was
     recorded on 50 Hz mains) and large movements, which the app's 4 s look-ahead meets otherwise than sosfiltfilt.
+Changed after that run (15 December 2026), so that every record is read: a record at another rate is brought to
+250 Hz by preprocess.resample_to before both filters, as munji_ai.data.loader reads it (fantasia/f2y02 is at
+333 Hz). The bars, the data and the rest are as written. Run again with --fresh; the windows that differ are looked
+at by gate_beat_filter_why.py.
+Result of the run with every record (15 December 2026, 951 s, with --fresh after the change above): judged, FAIL as
+written. G1: the same 7 windows of edb/e0406. B1: 125 of the 88,048 windows passed both ways differ (Icentia11k 23,
+EDB 57, Fantasia 45: fantasia/f2y02 adds one), and 148 more near a tie; EC57's QRS counts are the same to four places
+in every source (Fantasia's PAC fp 422 -> 418). Why (gate_beat_filter_why.py, the same day): the 7 gate windows hold
+50 Hz mains hum (90 to 258 uV in the raw signal), which the training filter's 50 Hz notch takes out and the app's
+60 Hz notch leaves, and the gate reads it as noise; the beats that differ sit at the beat model's narrowest kept
+region (15 samples, config.BEAT_MIN_REGION_MS): the model sees the beat with both filters, and a few uV make its
+region 15 samples one way and 14 the other. The team decides.
+Decision (15 December 2026, Safa): the app's filter is kept for the gate and the beat model. The device is for Saudi
+Arabia (60 Hz mains) for now, so no 50 Hz notch is added. Known limits: on 50 Hz mains the gate may turn down windows
+with strong hum (a 50 Hz notch would then be needed, and every model checked on it again); a beat whose region is at
+the 15-sample floor may come and go with a change of a few uV (0.14% of the windows here, with the same EC57 counts).
 
 About an hour on two workers, estimated; 903 s in the run above. Each record is kept as it ends under --out with a
 signature of the code and checkpoints, so a stopped run goes on from where it stopped (--fresh starts again). Writes
@@ -146,8 +162,6 @@ def path(x: np.ndarray, gate, beat) -> dict:
     argmax margin and its beats, and the rate windows' gate verdicts. gate: frames -> P(usable); beat: windows ->
     probabilities (n, BLEN, classes)."""
     from munji_ai.data import preprocess as pp
-    from munji_ai.models.beat_segmenter import clean_mask
-    from munji_ai.train.train_beat import mask_to_events
 
     x = np.asarray(x, np.float64)
     p = RG.frame_scores(x, gate)
@@ -158,18 +172,26 @@ def path(x: np.ndarray, gate, beat) -> dict:
         part = starts[i:i + CHUNK]
         probs = beat(np.stack([pp.normalize(x[s:s + BLEN]) for s in part]).astype(np.float32))
         for s, pr in zip(part, probs):
-            pr = np.asarray(pr)
-            top2 = np.sort(pr, axis=-1)[:, -2:]
             mean = float(np.mean(p[s // QLEN:s // QLEN + per]))
-            windows.append({"start": int(s), "mean": mean, "passed": bool(mean >= LINE["beat"]),
-                            "margin": float(np.min(top2[:, 1] - top2[:, 0])),
-                            "beats": [[int(s + q), str(c)] for q, c in mask_to_events(clean_mask(pr.argmax(axis=-1)))]})
+            windows.append({"start": int(s), "mean": mean, "passed": bool(mean >= LINE["beat"]), **beats_of(s, pr)})
     rate = []
     for s in range(0, len(x) - RATE_WIN + 1, RATE_STEP):
         seg = p[s // QLEN:(s + RATE_WIN) // QLEN]
         mean = float(seg.mean()) if seg.size else 0.0
         rate.append({"start": int(s), "mean": mean, "passed": bool(seg.size and mean >= LINE["rate"])})
     return {"p": p, "windows": windows, "rate": rate}
+
+
+def beats_of(start: int, pr) -> dict:
+    """One beat window's answer from the beat model's probabilities (BLEN, classes), as raw_golden.run_case reads
+    it: {"margin": the smallest gap between the two likeliest classes at a sample, "beats": [[sample, class]]}."""
+    from munji_ai.models.beat_segmenter import clean_mask
+    from munji_ai.train.train_beat import mask_to_events
+
+    pr = np.asarray(pr)
+    top2 = np.sort(pr, axis=-1)[:, -2:]
+    return {"margin": float(np.min(top2[:, 1] - top2[:, 0])),
+            "beats": [[int(start + q), str(c)] for q, c in mask_to_events(clean_mask(pr.argmax(axis=-1)))]}
 
 
 # ------------------------------------------------------------------ the comparison
@@ -302,9 +324,9 @@ def distance(xa: np.ndarray, xb: np.ndarray) -> dict:
 
 
 # ------------------------------------------------------------------ one record
-def read_raw(ds_key: str, name: str, raw: Path) -> tuple:
-    """(raw mV at 250 Hz, labelled beat samples, their classes): raw_golden.read_raw for any 250 Hz source, the
-    labels as munji_ai.data.loader reads them (BEAT_MAP)."""
+def record(ds_key: str, name: str, raw: Path) -> tuple:
+    """(raw mV at the record's own rate, that rate, labelled beat samples at 250 Hz, their classes): the channel
+    munji_ai.data.loader picks, the labels as it reads them (BEAT_MAP, rescaled to 250 Hz)."""
     import wfdb
 
     from munji_ai.data.loader import _pick_channel, beat_classes, dataset_dir, load_record
@@ -313,11 +335,19 @@ def read_raw(ds_key: str, name: str, raw: Path) -> tuple:
     ds = get(ds_key)
     stem = str(next(dataset_dir(ds, raw).rglob(f"{name}.hea")).with_suffix(""))
     rec = wfdb.rdrecord(stem)
-    if int(round(rec.fs)) != FS:
-        raise ValueError(f"{name}: {rec.fs} Hz, expected {FS}")
     x = np.nan_to_num(np.asarray(rec.p_signal[:, _pick_channel(ds, rec)], dtype=np.float64))
     lab = load_record(ds_key, name, raw)
-    return x, np.asarray(lab.beat_samples, np.int64), beat_classes(lab)
+    return x, int(round(rec.fs)), np.asarray(lab.beat_samples, np.int64), beat_classes(lab)
+
+
+def read_raw(ds_key: str, name: str, raw: Path) -> tuple:
+    """(raw mV at 250 Hz, labelled beat samples, their classes, the record's own rate): a record at another rate is
+    brought to 250 Hz by preprocess.resample_to, as munji_ai.data.loader reads it (its labels are rescaled the same
+    way); a 250 Hz record is left as it is."""
+    from munji_ai.data import preprocess as pp
+
+    x, fs_in, lab_s, lab_c = record(ds_key, name, raw)
+    return pp.resample_to(x, fs_in), lab_s, lab_c, fs_in
 
 
 def models(gate_ckpt: Path, beat_ckpt: Path):
@@ -333,12 +363,12 @@ def record_job(args: tuple) -> tuple:
     ds_key, name, raw, gate_ckpt, beat_ckpt = args
     key = f"{ds_key}/{name}"
     try:
-        x, lab_s, lab_c = read_raw(ds_key, name, Path(raw))
+        x, lab_s, lab_c, fs_in = read_raw(ds_key, name, Path(raw))
         gate, beat = models(gate_ckpt, beat_ckpt)
         sig = filtered(x)
         runs = {w: path(sig[w], gate, beat) for w in WAYS}
         out = compare(len(x), runs["train"], runs["app"], lab_s, lab_c)
-        out.update(hours=len(x) / FS / 3600.0, distance=distance(sig["train"], sig["app"]))
+        out.update(hours=len(x) / FS / 3600.0, distance=distance(sig["train"], sig["app"]), fs_in=fs_in)
         return key, out, ""
     except Exception as e:                                       # report, do not stop the run
         return key, None, f"{type(e).__name__}: {e}"
@@ -496,6 +526,23 @@ def plan(raw: Path, n_icentia: int, n_edb: int, n_fantasia: int) -> tuple:
     return jobs, missing
 
 
+def checked(checkpoints: Path, exports: Path) -> tuple:
+    """({"gate": path, "beat": path}, "") when both are the checkpoints the app's files were made from
+    (app_reference.checkpoint_check), else (None, why)."""
+    from munji_ai.inference import app_reference as AR
+
+    ckpt = {}
+    for key in ("gate", "beat"):
+        p = Path(checkpoints) / AR.CHECKPOINTS[key]
+        if not p.exists():
+            return None, f"no {key} checkpoint at {p}"
+        ok, what = AR.checkpoint_check(key, Path(checkpoints), Path(exports))
+        if not ok:
+            return None, f"{p} is not the {key} checkpoint the app's files were made from ({what}): refused"
+        ckpt[key] = p
+    return ckpt, ""
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--raw", type=Path, default=C.RAW_DIR)
@@ -509,19 +556,10 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=OUT)
     a = ap.parse_args(argv)
 
-    from munji_ai.inference import app_reference as AR
-
-    ckpt = {}
-    for key in ("gate", "beat"):
-        p = a.checkpoints / AR.CHECKPOINTS[key]
-        if not p.exists():
-            print(f"no {key} checkpoint at {p}")
-            return 1
-        ok, what = AR.checkpoint_check(key, a.checkpoints, a.exports)
-        if not ok:
-            print(f"{p} is not the {key} checkpoint the app's files were made from ({what}): refused")
-            return 1
-        ckpt[key] = p
+    ckpt, why = checked(a.checkpoints, a.exports)
+    if ckpt is None:
+        print(why)
+        return 1
     t0 = time.time()
     jobs, missing = plan(a.raw, a.icentia, a.edb, a.fantasia)
     judged_run = a.icentia == -1 and a.edb == -1 and a.fantasia == -1
