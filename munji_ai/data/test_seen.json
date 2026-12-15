@@ -1,0 +1,218 @@
+{
+  "about": "Records of MUNJI's held-out test split read before the guard (munji_ai/data/test_guard.py, 9d4655b, 15 December 2026). kind 'read': a result in the repo, or the command history of whoever ran it, shows a script ran on them. 'possible': a script could have read them and no result says whether it did. 'labels': only their labels or headers were read, for a check that gives no score. 'experiment': an experiment's own held-out part, not MUNJI's final test. docs/test_split.md gives what each read gave and what the final test does with them (the team's decision). Worked out from the split code and the repo alone: no data was opened.",
+  "written": "2026-12-15",
+  "entries": [
+    {
+      "kind": "read",
+      "dataset": "stdb",
+      "records": [
+        "300",
+        "303",
+        "307",
+        "309",
+        "314",
+        "324",
+        "327"
+      ],
+      "by": "experiments/fast_narrow_exercise.py",
+      "evidence": "ex_off.txt, ex_on.txt: 28 recordings, 13.5 h; stdb 309 in the results table",
+      "gave": "the SVT rule's wrong labels on sinus tachycardia in exercise; every STDB test record (ShockableNet's data)"
+    },
+    {
+      "kind": "read",
+      "dataset": "incartdb",
+      "records": [
+        "I09",
+        "I10",
+        "I11",
+        "I27",
+        "I28",
+        "I33",
+        "I34",
+        "I65",
+        "I66",
+        "I67"
+      ],
+      "patients": [
+        "incartdb:05",
+        "incartdb:13",
+        "incartdb:15",
+        "incartdb:28"
+      ],
+      "by": "experiments/delineator_gate_b.py",
+      "evidence": "docs/delineator.md: INCART V5, 75 records from 32 patients",
+      "gave": "the delineator's gate B, which failed (the delineator was not adopted); every INCART test patient (the beat model's data)"
+    },
+    {
+      "kind": "read",
+      "dataset": "qtdb",
+      "records": [
+        "sel100",
+        "sel103",
+        "sel117",
+        "sel123",
+        "sel213",
+        "sel221",
+        "sel231",
+        "sel232",
+        "sel233",
+        "sel307",
+        "sel847",
+        "sel871",
+        "sele0121",
+        "sele0129",
+        "sele0136"
+      ],
+      "sources": {
+        "mitdb": [
+          "100",
+          "103",
+          "117",
+          "123",
+          "213",
+          "221",
+          "231",
+          "232",
+          "233"
+        ],
+        "stdb": [
+          "307"
+        ],
+        "svdb": [
+          "847",
+          "871"
+        ],
+        "edb": [
+          "e0121",
+          "e0129",
+          "e0136"
+        ]
+      },
+      "by": "munji_ai/eval/eval_qrs_width_qtdb.py, experiments/qrs_delineation.py, experiments/delineator_gate.py",
+      "evidence": "docs/delineator.md: QTDB -50 +/- 35 ms (QRS width) and each lead +5.9 +/- 19.6 ms (the delineator)",
+      "gave": "QRS width against cardiologists' marks, which failed and was not adopted. 15-minute excerpts of test records (QTDB table 2, physionet.org/files/qtdb/1.0.0/doc/node4.html); 9 of MITDB DS2's 21"
+    },
+    {
+      "kind": "read",
+      "dataset": "cudb",
+      "records": [
+        "cu01"
+      ],
+      "by": "tests/test_beat_match.py, tests/test_fast_narrow_tracker.py (cu02 since 9d4655b)",
+      "evidence": "docs/fast_narrow_rhythm.md:259; both tests read it whenever it was on disk",
+      "gave": "two code paths compared on it, no performance number"
+    },
+    {
+      "kind": "read",
+      "dataset": "vtac",
+      "split": "VTaC's own test split (the authors' benchmark split, munji_ai/data/vtac.py), whole",
+      "by": "munji_ai/eval/vt_detect_feasibility.py, munji_ai/train/vt_detector.py (October 2026)",
+      "evidence": "munji_ai/train/vt_detector.py docstring: event AUC 0.785 on VTaC's test patients",
+      "gave": "the VT detector's feasibility, not adopted"
+    },
+    {
+      "kind": "read",
+      "dataset": "beat",
+      "split": "the beat model's test cache as it stood on 29 October 2026 (registry at 36fdd8f: the beat stage was Icentia11k, SVDB and MITDB, and MITDB, then a benchmark, was test whole): today's MITDB DS2 (21), SVDB's test records, and Icentia11k's test patients in that cache",
+      "sources": {
+        "mitdb": [
+          "100",
+          "103",
+          "105",
+          "111",
+          "113",
+          "117",
+          "121",
+          "123",
+          "200",
+          "210",
+          "212",
+          "213",
+          "214",
+          "219",
+          "221",
+          "222",
+          "228",
+          "231",
+          "232",
+          "233",
+          "234"
+        ],
+        "svdb": [
+          "804",
+          "829",
+          "847",
+          "864",
+          "867",
+          "868",
+          "871",
+          "877",
+          "878",
+          "880"
+        ]
+      },
+      "by": "munji_ai/eval/gated_beat.py --split test, run once, most likely on 29 October 2026, with the beat model before v3",
+      "evidence": "its author's command history (15 December 2026); nothing in the repo: the tool printed totals only (F1 of the windows the gate passed and refused) and saved nothing",
+      "gave": "nothing kept. GATE_COMBINER, set the same day, was chosen on 3,906 validation windows (config.py)"
+    },
+    {
+      "kind": "experiment",
+      "dataset": "ludb",
+      "split": "LUDB's test split for the delineator (munji_ai/data/delineation.py, ludb_split: 31 records)",
+      "by": "experiments/delineator_gate.py",
+      "evidence": "docs/delineator.md: LUDB V5 test +4.0 +/- 9.1 ms, gate A PASS",
+      "gave": "by design; LUDB is not in MUNJI's final test"
+    },
+    {
+      "kind": "experiment",
+      "dataset": "tremordb",
+      "records": [
+        "8",
+        "5"
+      ],
+      "by": "experiments/tremor_stress.py (run 4, 29 November 2026)",
+      "evidence": "docs/tremor_stress.md: held-out tremor subjects 8 and 5; 32.4 alerts per 24 h at 6 dB",
+      "gave": "by design; a later tremor result on 8 and 5 is not a first look"
+    },
+    {
+      "kind": "possible",
+      "dataset": "cudb",
+      "records": [
+        "cu01",
+        "cu18"
+      ],
+      "by": "experiments/fragment_check.py, fragment_external.py, doctor_vt_check.py, shock_alarm_look.py, rate_alert_why.py (a guard that let everything through when it failed, or a --records list with no split check)",
+      "evidence": "none in the repo",
+      "gave": "unknown"
+    },
+    {
+      "kind": "possible",
+      "dataset": "vfdb",
+      "records": [
+        "418",
+        "421",
+        "425",
+        "612"
+      ],
+      "by": "the same five scripts",
+      "evidence": "none in the repo",
+      "gave": "unknown"
+    },
+    {
+      "kind": "possible",
+      "dataset": "holter",
+      "split": "any test record, with --splits test",
+      "by": "munji_ai/eval/eval_rules_holter.py (no --allow-test needed until 9d4655b)",
+      "evidence": "none in the repo",
+      "gave": "unknown"
+    },
+    {
+      "kind": "labels",
+      "dataset": "all downloaded",
+      "split": "the rhythm labels of every downloaded record, and the INCART headers",
+      "by": "tests/test_rhythm_tokens.py, tests/test_beat_data.py",
+      "evidence": "the tests themselves",
+      "gave": "checks of the label map and the patient table, no score"
+    }
+  ]
+}

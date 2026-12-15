@@ -22,11 +22,16 @@ refused, not let through.
 Opening it: allow(reason), from a script's own --allow-test, or MUNJI_ALLOW_TEST set to the reason in the
 environment, for a script that has no such option. Either way the reason is printed once, and allow() sets the
 variable so worker processes inherit it. Nothing else opens it.
+
+Read before the guard: test_seen.json lists the test records scripts read before 15 December 2026, and seen_before()
+gives them as (dataset, record), for the final test to report with and without them (docs/test_split.md).
 """
 
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
 
 ENV = "MUNJI_ALLOW_TEST"
 _said = False
@@ -115,3 +120,23 @@ def keep_off_test(dataset: str, records, what: str = "") -> list:
     if len(kept) < len(records):
         print(f"  {what or dataset}: {len(records) - len(kept)} test-split record(s) left out (test_guard)")
     return kept
+
+
+SEEN_FILE = Path(__file__).with_name("test_seen.json")
+SEEN_KINDS = ("read", "possible", "labels", "experiment")
+
+
+def seen_before(kinds=("read",), path: Path = SEEN_FILE) -> set:
+    """{(dataset, record)}: the test records of these kinds in test_seen.json. A QTDB excerpt counts as its source
+    record (("mitdb", "100") for sel100). An entry that names a split rather than records (VTaC's test split) is not in
+    the set: the file says what it covers. Opens no data."""
+    bad = set(kinds) - set(SEEN_KINDS)
+    if bad:
+        raise ValueError(f"unknown kind(s) {sorted(bad)}: {SEEN_KINDS}")
+    out = set()
+    for e in json.loads(Path(path).read_text(encoding="utf-8"))["entries"]:
+        if e["kind"] not in kinds:
+            continue
+        for ds, names in (e.get("sources") or {e["dataset"]: e.get("records", [])}).items():
+            out.update((ds, str(n)) for n in names)
+    return out

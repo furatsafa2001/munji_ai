@@ -97,6 +97,8 @@ deployment format. One guard keeps it closed where every script reads
 data (`munji_ai/data/test_guard.py`: `load_record`, `records_in`,
 `load_cache`), and fails closed; a script opens it only with its own
 `--allow-test` or `MUNJI_ALLOW_TEST` set to the reason (`docs/test_split.md`).
+The test records read before the guard are listed there and in
+`munji_ai/data/test_seen.json`.
 
 ## Experimental
 

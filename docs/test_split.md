@@ -1,8 +1,8 @@
 # The held-out test split: how it is kept closed
 
-Status (15 December 2026): **one guard, in the code every script reads data through** (`munji_ai/data/test_guard.py`).
-The list of test records read before it existed, and what the final test leaves out because of them, is the next
-step (the pipeline review's items 24 to 31).
+Status (15 December 2026): **one guard, in the code every script reads data through** (`munji_ai/data/test_guard.py`,
+commit 9d4655b). The test records scripts read before it existed are listed below and in
+`munji_ai/data/test_seen.json`; what the final test does with them is the team's decision (the last section).
 
 ## What the test split is
 
@@ -81,3 +81,96 @@ and once with `--allow-test`.
 The whole test suite was run on this change (152 files, without data): all pass, `test_qrs_delineation.py` skipped
 (NeuroKit2 not installed). `test_export_template_models.py` failed once in the parallel run and passed in five runs
 after it; it reads no data.
+
+## Read before the guard
+
+Worked out from the split code (`splits.split_of`) and the repo alone, no data opened: which records each script that
+reads data could reach, and which results in the repo (`docs/`, the `*.txt` logs, docstrings) show it ran on them.
+An inventory written by the team on 15 December, apart from this one, came to the same records; the command history
+of the beat and quality tools' author added the one run below that left nothing in the repo.
+`tests/test_test_seen.py` checks the list against the split code: every record listed is a test record, and where a
+script read a whole dataset, every test record of it is listed. `test_guard.seen_before()` gives the records read.
+
+### Read: a result in the repo, or the command history of whoever ran it
+
+| Data | Test records | Read by | Evidence | What it gave |
+|---|---|---|---|---|
+| STDB | 300, 303, 307, 309, 314, 324, 327: all 7 of its test records | `experiments/fast_narrow_exercise.py` | `ex_off.txt`, `ex_on.txt`: 28 recordings, 13.5 h; stdb 309 in the table | the SVT rule's wrong labels on sinus tachycardia in exercise. STDB is ShockableNet's data |
+| INCART | patients 5 (I09, I10, I11), 13 (I27, I28), 15 (I33, I34), 28 (I65, I66, I67): all 4 of its test patients | `experiments/delineator_gate_b.py` | `docs/delineator.md`: 75 records from 32 patients | gate B, which failed; the delineator was not adopted. INCART is the beat model's data |
+| QTDB excerpts of test records (15 min each) | MITDB DS2 sel100, 103, 117, 123, 213, 221, 231, 232, 233 (9 of DS2's 21); STDB sel307; SVDB sel847, sel871; EDB sele0121, sele0129, sele0136 | `eval/eval_qrs_width_qtdb.py`, `experiments/qrs_delineation.py`, `experiments/delineator_gate.py` | `docs/delineator.md`: QTDB -50 +/- 35 ms (QRS width), +5.9 +/- 19.6 ms (the delineator) | QRS width against cardiologists' marks, which failed and was not adopted. The excerpts are from QTDB's table 2 (physionet.org/files/qtdb/1.0.0/doc/node4.html) |
+| CUDB | cu01 | `tests/test_beat_match.py`, `tests/test_fast_narrow_tracker.py` (cu02 since 9d4655b) | `docs/fast_narrow_rhythm.md:259`; the tests read it when it was on disk | two code paths compared on it, no performance number |
+| VTaC | its own test split, whole | `eval/vt_detect_feasibility.py`, `train/vt_detector.py` (October 2026) | `vt_detector.py`'s docstring: event AUC 0.785 on VTaC's test patients | the VT detector's feasibility; not adopted. Already decided: no VTaC test result is shown as held out |
+| The beat model's test cache as it stood on 29 October 2026 | today's MITDB DS2 (all 21), SVDB's 10 test records, and Icentia11k's test patients in that cache (the beat stage was those three, and MITDB, then a benchmark, was test whole: registry at 36fdd8f) | `eval/gated_beat.py --split test`, once, most likely on 29 October, with the beat model before v3 | its author's command history; nothing in the repo | totals only (F1 of the windows the gate passed and refused), not kept. `GATE_COMBINER`, set the same day, was chosen on 3,906 validation windows (`config.py`) |
+
+Which Icentia11k test patients the October beat cache held depends on what was downloaded then, which the repo does
+not record, so `seen_before()` does not list them: a beat model result on Icentia11k's test patients says so as a
+whole.
+
+STDB's 28 recordings, its 7 test ones among them, are a row of the SVT rule's results (`docs/fast_narrow_rhythm.md`,
+exercise). The one STDB record a choice there rests on, 317 (the onset at 100 bpm, rejected), is a train record;
+whether anything else rested on a test record is open (the review's item 25).
+
+### An experiment's own held-out part (not the final test)
+
+- LUDB's test split for the delineator (31 records, `delineation.ludb_split`): `experiments/delineator_gate.py`, by
+  design (LUDB V5 test +4.0 +/- 9.1 ms, gate A PASS). LUDB is not in the final test.
+- Tremor subjects 8 and 5 (`tremor_bank.TEST_SUBJECTS`): `experiments/tremor_stress.py`, by design (run 4, 32.4
+  alerts per 24 h at 6 dB). A later tremor result on them is not a first look.
+
+### Possible: nothing in the repo says whether they were read
+
+Closed by the guard since 9d4655b. Whoever ran these says whether they ran them on the test split; until then,
+they count as not read.
+
+| Script | What it could read |
+|---|---|
+| `eval/eval_rules_holter.py` | any test record with `--splits test`, which needed no `--allow-test` |
+| `experiments/fragment_check.py`, `fragment_external.py`, `doctor_vt_check.py`, `shock_alarm_look.py`, `rate_alert_why.py` | CUDB cu01 and cu18, VFDB 418, 421, 425 and 612 (every test record of the two): a guard that let everything through when it failed, or a `--records` list with no split check |
+
+Labels only: `tests/test_rhythm_tokens.py` and `tests/test_beat_data.py` read the rhythm labels of every downloaded
+record and the INCART headers, to check the label map and the patient table; they give no score.
+
+### Checked: not read
+
+- PTB-XL fold 10: `pacemaker_survey.py` and `pacemaker_test.py` skip it by name.
+- AFDB: only `pacemaker_survey.py` names it, and skips it (a benchmark dataset is test whole).
+- MITDB DS2 itself: no script reads it outside the split code; only the QTDB excerpts and the October beat cache
+  above.
+- The quality and beat tools (`eval_quality`, `diagnose_beat`, `inspect_patient`, `inference/pipeline`): their
+  author's command history (1,612 commands, back to before `eval_quality` was added) holds no test run but the one
+  `gated_beat` run above; `eval_quality` ran twice, each with `--split val`.
+- The gate and beat model work of 11 to 15 December (`merge_runs_eval`, `small_beat_probs`, `prob_search_eval`,
+  `gate_norm_comparator`, `raw_golden`): validation only, each says so in its output.
+- The VFDB records the tests read for real (426, 607) and NSRDB: no test records among them.
+
+### Open
+
+- VFDB and SDDB tapes (the review's item 31): `experiments/sddb_slow_vt_survey.py` reads only the SDDB tapes it finds
+  under a train VFDB record, but a test VFDB record cut from the same patient's tape as a train one would not be seen,
+  because that needs the test record opened. PhysioNet's page gives 22 recordings of subjects with sustained VT or
+  VF, and does not say one per subject. Open.
+- NSTDB is the noise library, mixed into every split's gate windows by design (`augment.load_noise`), and not
+  guarded. Its hash would put bw, 118e12, 118e18 and 119e06 in test, but no patient is in it. The tremor's muscle
+  artifact is split by time instead (first 70% for training, last 30% for the tremor test; `tremor_bank.py`).
+
+## For the final test (the team's decision)
+
+The records read above are no longer unseen. For each: leave it out of the final test, or keep it and say beside the
+result that it was read during development.
+
+Leaving out everything read does not work well: the October beat cache takes all of MITDB DS2 and SVDB's test
+records, so the beat model would lose both from its test, and the comparison with de Chazal on DS2 would go.
+
+Recommendation (ours): what biases a held-out result is a choice made after seeing it (adaptive reuse of the test
+set). So the rule goes by whether a choice could have followed the read, not by the read alone:
+
+- **Every final-test result says which of its records were read before** (`seen_before()`), and how. For the beat
+  model this goes beside every result, not only the DS2 comparison: its test data (MITDB DS2, and Icentia11k and
+  SVDB test patients) was read once on 29 October 2026, with a model before v3, for totals only, kept nowhere, and no
+  choice rests on it.
+- **Left out of the primary result where the read measured the same thing and its numbers were kept**: STDB's 7 for
+  the SVT rule (a row of its results table). VTaC: no held-out result (already decided).
+- **Kept, with the note**, where the read measured something else or nothing: INCART's 4 patients and the QTDB
+  excerpts (delineation and QRS width, both not adopted); STDB's 7 for ShockableNet; CUDB cu01 (two code paths
+  compared, no number).
+- LUDB and tremor subjects 8 and 5 are not the final test; a result on them says it is not a first look.
