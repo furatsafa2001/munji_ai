@@ -116,6 +116,7 @@ def replay_run(sig, beats, skip, valid, gate_ckpt, beat_ckpt) -> dict:
     today, the rule, the app), every alert of the rule and the app compared (beat_check_app.compare), whether the
     rule's alerts are its version run's, the hours read and the beat model's errors."""
     from munji_ai.data import template_pairs as TP
+    from munji_ai.decision.decision_layer import DecisionConfig
     from munji_ai.eval.eval_rules_holter import FAMILY_OF
 
     tpl, wide, pw = CF.learnt(sig, TP.TEMPLATE_SEARCH_SEC)
@@ -144,7 +145,8 @@ def replay_run(sig, beats, skip, valid, gate_ckpt, beat_ckpt) -> dict:
         if len(starts) != len(handed):
             raise RuntimeError(f"{len(handed)} reports handed for {len(starts)} windows")
         rule = in_order(len(sig), p5, {s: h[CHECK] for s, h in zip(starts, handed)})
-        app = BA.app_alerts(sig, p5, windows, {s: h[OURS] for s, h in zip(starts, handed)})
+        app = BA.app_alerts(sig, p5, windows, {s: h[OURS] for s, h in zip(starts, handed)},
+                            DecisionConfig(beat_check_pause=True))   # the pause check as measured (off since 15 Dec)
     finally:
         V.restore()
     as_run = ([(round(t, 3), FAMILY_OF[k]) for t, k in rule]

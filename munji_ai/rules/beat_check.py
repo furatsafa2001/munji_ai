@@ -1,4 +1,4 @@
-"""The beat model's second look before a brady, pause or tachycardia alert.
+"""The beat model's second look before a brady or tachycardia alert (and a pause, with its switch on).
 
     from munji_ai.rules.beat_check import BeatTrack
     track = BeatTrack()
@@ -12,15 +12,20 @@ Why
 ---
 Most false rate alerts come from beats the rate engine's detector missed
 (experiments/rate_alert_why.py). The beat model is a second detector that
-already runs on every beat window. Before a brady or pause finding becomes an
-alert, the beat model's beats in the same 40 s rate window go through the
-rate engine's own rules (report_from_beats): a brady finding is kept only if
-those beats give a brady finding too, a pause only if they give a pause or an
-asystole (check_findings). Asystole and the rest are never held. A rate window
-the beat model did not cover whole keeps every finding: no evidence against
-them. Nothing here is new: the windows, the gate line, the dedup, the EC13
+already runs on every beat window. Before a brady finding becomes an alert,
+the beat model's beats in the same 40 s rate window go through the rate
+engine's own rules (report_from_beats): it is kept only if those beats give a
+brady finding too (check_findings). Asystole and the rest are never held. A
+rate window the beat model did not cover whole keeps every finding: no
+evidence against them. Nothing here is new: the windows, the gate line, the dedup, the EC13
 floor and the rules are the app's. The rule passed its bars twice
 (experiments/beat_check_eval.py, experiments/beat_check_more.py).
+
+Pauses (check_findings with pause=True, config.BEAT_CHECK_PAUSE): a pause was
+kept only if the beat model's beats give a pause or an asystole, until 15
+December 2026, when the team switched it off (docs/beat_check_pause.md): the
+beat model can count a P wave or noise inside a real pause as a beat, and the
+check then held the pause. The decision layer then decides pauses at once.
 
 The same check before a tachycardia finding (check_findings with tachy=True,
 config.BEAT_CHECK_TACHY): kept only if the beat model's beats give a
@@ -86,14 +91,17 @@ def report_from_beats(beats, start: int, end: int, fs: int = TARGET_FS) -> RateR
     return rep
 
 
-def check_findings(findings, bm_rep: RateReport, tachy: bool = False) -> tuple:
-    """(kept, held): each brady finding the beat model's report gives no brady finding for, and each pause it
-    gives no pause or asystole for, is held; with tachy, also each tachycardia finding (tachycardia, extreme or
-    sustained) it gives no tachycardia finding for. Every other finding is kept, an asystole always."""
+def check_findings(findings, bm_rep: RateReport, tachy: bool = False, pause: bool = True) -> tuple:
+    """(kept, held): each brady finding the beat model's report gives no brady finding for is held; with pause,
+    also each pause it gives no pause or asystole for; with tachy, also each tachycardia finding (tachycardia,
+    extreme or sustained) it gives no tachycardia finding for. Every other finding is kept, an asystole always.
+    pause defaults to the rule as measured (True); the app's setting is config.BEAT_CHECK_PAUSE (off), passed by
+    the decision layer, which with it off sends no pause here."""
     have = {f.family for f in bm_rep.findings}
     kept, held = [], []
     for f in findings:
-        if ((f.family == "brady" and "brady" not in have) or (f.kind == "pause" and "absence" not in have)
+        if ((f.family == "brady" and "brady" not in have)
+                or (pause and f.kind == "pause" and "absence" not in have)
                 or (tachy and f.family == "tachy" and "tachy" not in have)):
             held.append(f)
         else:

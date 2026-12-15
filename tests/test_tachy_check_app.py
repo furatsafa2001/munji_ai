@@ -101,9 +101,9 @@ def replay(x, b):
     return lambda: A.replay_run(x, b, np.zeros(len(x), bool), np.ones(len(x), bool), None, "x.pt")
 
 
-def blind_tachy(findings, bm_rep, tachy=False):
+def blind_tachy(findings, bm_rep, tachy=False, pause=True):
     """A decision layer gone wrong: the beat check without its tachycardia part."""
-    return CHECK_FINDINGS(findings, bm_rep)
+    return CHECK_FINDINGS(findings, bm_rep, pause=pause)
 
 
 def paths(now=(), with_=(), app=(), lab=(), compare=None) -> dict:

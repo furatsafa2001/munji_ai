@@ -24,6 +24,7 @@ import test_detector_compare as TD  # noqa: E402
 import test_rate_alert_why as T  # noqa: E402
 
 from munji_ai import config as C  # noqa: E402
+from munji_ai.decision.decision_layer import DecisionConfig  # noqa: E402
 from munji_ai.eval.eval_rules_holter import FAMILY_OF  # noqa: E402
 
 FS = C.TARGET_FS
@@ -97,9 +98,9 @@ def main() -> int:
     check("its alerts: alert_run's beat_check candidate, kind by kind", [(t, FAMILY_OF[k]) for t, k in rule]
           == run["eng"][BC.CHECK], f"{rule}")
     check("the labelled alerts: alert_run's", A.labelled(idx, len(x), skip) == run["ref"], f"{run['ref']}")
-    app = A.app_alerts(x, p5, windows, reps)
+    app = A.app_alerts(x, p5, windows, reps, DecisionConfig(beat_check_pause=True))   # pauses checked, as measured
     cmp = A.compare(rule, app)
-    check("the app's path on this record: the rule's alerts, the asystole at once",
+    check("the app's path on this record (the pause check on, as measured): the rule's alerts, the asystole at once",
           not cmp["only_rule"] and not cmp["only_app"] and not cmp["asystole_late"]
           and cmp["longest_wait"] <= C.BEAT_CHECK_MAX_WAIT_SEC, f"{app}")
 

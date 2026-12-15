@@ -1,6 +1,10 @@
 """The beat model's check before brady, pause and tachycardia alerts (rules/beat_check.py,
 DecisionLayer.on_beat_check).
 
+The pause check is off in the app since 15 December 2026 (config.BEAT_CHECK_PAUSE; docs/beat_check_pause.md):
+pause_off_tests is what the app does, and the pause tests in layer_tests run with it on (PAUSE_ON), the rule as
+measured until then.
+
 These are the cases the Dart port in the app must reproduce. No model and no data: beats and signals are built
 here; the evaluations' own functions (experiments/beat_check_eval.py, tachy_check_eval.py, detector_compare.py) are
 the reference.
@@ -23,12 +27,13 @@ import tachy_check_eval as TC  # noqa: E402
 
 from munji_ai import config as C  # noqa: E402
 from munji_ai.decision.decision_layer import DecisionConfig, DecisionLayer  # noqa: E402
-from munji_ai.eval.eval_rules_holter import reference_report  # noqa: E402
+from munji_ai.eval.eval_rules_holter import FAMILY_OF, reference_report  # noqa: E402
 from munji_ai.rules import beat_check as B  # noqa: E402
 from munji_ai.rules.qrs_detect import _preprocess  # noqa: E402
 from munji_ai.rules.rate_engine import Finding, RateReport  # noqa: E402
 
 FS = C.TARGET_FS
+PAUSE_ON = DecisionConfig(beat_check_pause=True)    # the pause check as measured until 15 Dec 2026
 WIN, STEP = int(C.RULES_WINDOW_SEC * FS), int(C.RULES_STRIDE_SEC * FS)
 BLEN, BSTRIDE = C.window_samples("beat"), C.stride_samples("beat")
 ok = True
@@ -292,26 +297,28 @@ def layer_tests():
           sent(app) == sent(plain) and "sustained_bradycardia" in kinds(app), f"{sent(app)}")
     check("... 10 to 17.5 s after its window (delay_s)", d and all(10.0 <= v <= 17.5 for v in d), f"{d}")
 
+    # the pause check on (DecisionConfig.beat_check_pause, off in the app since 15 Dec 2026): the rule as
+    # measured, kept for a team that switches it on again
     # a false pause: ours misses 3 beats at 100 s
     gone = normal[(normal >= 100 * FS) & (normal < 103.2 * FS)]
     rep = ours_reports(np.setdiff1d(normal, gone), n)
     check("ours alone: a false pause", kinds(in_order(rep)) == ["pause"])
-    held = drive(DecisionLayer(), rep, updates(normal, n))
+    held = drive(DecisionLayer(PAUSE_ON), rep, updates(normal, n))
     check("the beat model sees the beats: the pause is held", kinds(held) == [])
     paused = idx(rhythm([(70, 100), ("gap", 4.5), (70, 100)]))
     paused = paused[paused < n]
     rep = ours_reports(paused, n)
-    app = drive(DecisionLayer(), rep, updates(paused, n))
+    app = drive(DecisionLayer(PAUSE_ON), rep, updates(paused, n))
     d = delays(app, "pause")
     check("a true 4.5 s pause the beat model sees too: sent once, 10 to 17.5 s after its window",
           kinds(app) == ["pause"] and sent(app) == sent(in_order(rep)) and all(10 <= v <= 17.5 for v in d), f"{d}")
 
-    print("\nAsystole: never held, never waits\n")
+    print("\nAsystole: never held, never waits (the pause check on)\n")
     flat = idx(rhythm([(70, 100), ("gap", 9.0), (70, 100)]))
     flat = flat[flat < n]
     rep = ours_reports(flat, n)
     plain = in_order(rep)
-    app = drive(DecisionLayer(), rep, updates(flat, n))
+    app = drive(DecisionLayer(PAUSE_ON), rep, updates(flat, n))
     asy = [a for a in app if a.kind == "asystole"]
     t_plain = [t for t, k in sent(plain) if k == "asystole"]
     check("ours alone: the pause, then the asystole as the gap grows", kinds(plain) == ["pause", "asystole"],
@@ -321,7 +328,7 @@ def layer_tests():
           and asy[0].evidence["delay_s"] == 0.0)
     check("... the pause before it is not sent after it (the person was told the more urgent thing)",
           "pause" not in kinds(app))
-    dl = DecisionLayer()
+    dl = DecisionLayer(PAUSE_ON)
     got_at = []
     for t, u in updates(flat, n):
         dl.on_beat_check(u)
@@ -333,14 +340,14 @@ def layer_tests():
     check("... it comes out of the on_rate call of its own window", got_at and got_at[0][0] == got_at[0][2],
           f"{got_at[:1]}")
     rep_fill = {t: r for t, r in rep.items()}
-    app = drive(DecisionLayer(), rep_fill, updates(normal, n))       # the beat model 'sees' beats in the gap
+    app = drive(DecisionLayer(PAUSE_ON), rep_fill, updates(normal, n))       # the beat model 'sees' beats in the gap
     check("the beat model gives beats in the gap: asystole still sent (never held)",
           "asystole" in kinds(app) and [round(a.t, 3) for a in app if a.kind == "asystole"] == t_plain)
 
     two = idx(rhythm([(70, 50), ("gap", 8.0), (70, 60), ("gap", 8.0), (70, 90)]))
     two = two[two < n]
     rep = ours_reports(two, n)
-    app = drive(DecisionLayer(), rep, updates(two, n))
+    app = drive(DecisionLayer(PAUSE_ON), rep, updates(two, n))
     check("two asystoles a minute apart: two alerts, as ours alone gives",
           kinds(app) == ["asystole", "asystole"] and [s for s in sent(app)] == [s for s in sent(in_order(rep))
                                                                                 if s[1] == "asystole"],
@@ -352,7 +359,7 @@ def layer_tests():
     seq = {40 + 2.5 * i: (asy_r if i in (0, 7) else pause_r if 1 <= i <= 6 else RateReport()) for i in range(40)}
     gap_beats = np.array([], np.int64)                                # the beat model sees no beat: pauses kept
     plain = in_order(seq)
-    dl = DecisionLayer()
+    dl = DecisionLayer(PAUSE_ON)
     out = []
     ups = updates(gap_beats, int(160 * FS))
     first = [u for t, u in ups if t <= 40]
@@ -365,7 +372,7 @@ def layer_tests():
           "worst case)", kinds(out) == ["asystole", "asystole"], f"{sent(out)}")
     seq_q = {t: (r if r is not pause_r else RateReport()) for t, r in seq.items()}
     out = []
-    dl = DecisionLayer()
+    dl = DecisionLayer(PAUSE_ON)
     for u in first:
         out += dl.on_beat_check(u)
     out += drive(dl, seq_q, rest)
@@ -373,7 +380,7 @@ def layer_tests():
           kinds(out) == kinds(in_order(seq_q)) == ["asystole", "asystole"])
     seq_s = {t: (asy_r if 40 <= t <= 57.5 else RateReport()) for t, r in seq.items()}
     out = []
-    dl = DecisionLayer()
+    dl = DecisionLayer(PAUSE_ON)
     for u in first:
         out += dl.on_beat_check(u)
     out += drive(dl, seq_s, rest)
@@ -434,6 +441,110 @@ def layer_tests():
     for t, r in sorted(rep.items()):
         plain_first += before.on_rate(t, r, usable=True, lead_off=False)
     check("no beat window ever sent: decided at once, as before the check", sent(plain_first) == sent(in_order(rep)))
+
+
+# ------------------------------------------------------------------ the pause check off (the app since 15 Dec 2026)
+def family_alerts(alerts, families) -> list:
+    """(t, kind, severity, delay_s) of the alerts of these families (eval_rules_holter.FAMILY_OF), in order."""
+    return [(round(a.t, 3), a.kind, a.severity, a.evidence.get("delay_s")) for a in alerts
+            if FAMILY_OF.get(a.kind) in families]
+
+
+def mixed_stream(rng, n_windows: int) -> dict:
+    """Random rate windows, every 2.5 s from 40 s: runs of pause, asystole, bradycardia and tachycardia findings."""
+    pool = [[Finding("pause", "warning", 4.0)], [Finding("asystole", "critical", 7.0)],
+            [Finding("sustained_bradycardia", "warning", 36.0)], [Finding("profound_bradycardia", "critical", 28.0)],
+            [Finding("pause", "warning", 4.5), Finding("sustained_bradycardia", "warning", 35.0)],
+            [Finding("sustained_tachycardia", "critical", 190.0)]]
+    out, i = {}, 0
+    while i < n_windows:
+        found = pool[int(rng.integers(0, len(pool)))] if rng.random() < 0.6 else []
+        for _ in range(int(rng.integers(1, 12))):
+            out[40 + 2.5 * i] = RateReport(findings=list(found))
+            i += 1
+    return out
+
+
+def mixed_beats(rng, sec: float) -> np.ndarray:
+    """The beat model's beats for a mixed stream: runs at 70, 34 and 190 bpm with 4 s and 8 s gaps."""
+    parts, t = [], 0.0
+    while t < sec:
+        a = [(70, 20.0), (34, 35.0), (190, 35.0), ("gap", 4.0), ("gap", 8.0)][int(rng.integers(0, 5))]
+        parts.append(a)
+        t += a[1]
+    b = idx(rhythm(parts))
+    return b[b < int(sec * FS)]
+
+
+def pause_off_tests():
+    print("\nThe pause check off (config.BEAT_CHECK_PAUSE, the app since 15 Dec 2026): pauses decided at once\n")
+    check("off as imported", C.BEAT_CHECK_PAUSE is False and DecisionConfig().beat_check_pause is False)
+    sec = 200.0
+    n = int(sec * FS)
+    normal = idx(rhythm([(70, sec)]))
+    normal = normal[normal < n]
+
+    gone = normal[(normal >= 100 * FS) & (normal < 103.2 * FS)]
+    rep = ours_reports(np.setdiff1d(normal, gone), n)
+    dl = DecisionLayer()
+    app = drive(dl, rep, updates(normal, n))
+    check("a pause the beat model has beats in: sent, as ours alone (the check does not hold it)",
+          sent(app) == sent(in_order(rep)) and kinds(app) == ["pause"], f"{sent(app)}")
+    check("... decided when its window came: no delay_s", delays(app, "pause") == [None], f"{delays(app, 'pause')}")
+    check("... no pause held", dl.report()["beat_check"]["held_pause"] == 0)
+    held = drive(DecisionLayer(PAUSE_ON), rep, updates(normal, n))
+    check("with the check on (PAUSE_ON): the same pause is held", kinds(held) == [])
+
+    paused = idx(rhythm([(70, 100), ("gap", 4.5), (70, 100)]))
+    paused = paused[paused < n]
+    rep = ours_reports(paused, n)
+    k = int(np.argmax(np.diff(paused)))
+    wave = np.sort(np.append(paused, (paused[k] + paused[k + 1]) // 2))      # a P wave counted in the gap
+    app = drive(DecisionLayer(), rep, updates(wave, n))
+    check("a real 4.5 s pause with one wave in it the beat model counts (as a P wave): sent",
+          kinds(app) == ["pause"] and sent(app) == sent(in_order(rep)), f"{sent(app)}")
+    held = drive(DecisionLayer(PAUSE_ON), rep, updates(wave, n))
+    check("... with the check on, held (why it is off)", kinds(held) == [])
+
+    flat = idx(rhythm([(70, 100), ("gap", 9.0), (70, 100)]))
+    flat = flat[flat < n]
+    rep = ours_reports(flat, n)
+    app = drive(DecisionLayer(), rep, updates(flat, n))
+    check("a 9 s gap: the pause, then the asystole as the gap grows, as ours alone",
+          kinds(app) == ["pause", "asystole"] and sent(app) == sent(in_order(rep)), f"{sent(app)}")
+    check("... both from their own window's call (no delay_s)", delays(app, "pause") == [None]
+          and delays(app, "asystole") == [None])
+
+    miss = normal[(normal >= 40 * FS) & (normal < 120 * FS)][::2]
+    rep = ours_reports(np.setdiff1d(normal, miss), n)
+    check("bradycardia keeps the check: the false one held", kinds(drive(DecisionLayer(), rep, updates(normal, n)))
+          == [])
+    slow = idx(rhythm([(70, 50), (34, 80), (70, 70)]))
+    slow = slow[slow < n]
+    rep = ours_reports(slow, n)
+    app = drive(DecisionLayer(), rep, updates(slow, n))
+    d = delays(app, "sustained_bradycardia")
+    check("... the true one sent, 10 to 17.5 s after its window", "sustained_bradycardia" in kinds(app)
+          and d and all(10.0 <= v <= 17.5 for v in d), f"{d}")
+
+    rng = np.random.default_rng(15)
+    same_abs = same_rest = True
+    differ = 0
+    for k in range(60):
+        seq = mixed_stream(rng, 70)
+        bm = mixed_beats(rng, 230.0)
+        ups = updates(bm, int(230.0 * FS))
+        new, old = drive(DecisionLayer(), seq, ups), drive(DecisionLayer(PAUSE_ON), seq, ups)
+        off = drive(DecisionLayer(DecisionConfig(beat_check=False)), seq, ups)
+        same_abs &= family_alerts(new, ("absence",)) == family_alerts(off, ("absence",))
+        same_rest &= family_alerts(new, ("brady", "tachy")) == family_alerts(old, ("brady", "tachy"))
+        differ += family_alerts(new, ("absence",)) != family_alerts(old, ("absence",))
+    check("60 mixed streams: every pause and asystole alert as with the check off (t, kind, severity, delay)",
+          same_abs)
+    check("... every bradycardia and tachycardia alert as with the pause check on (t, kind, severity, delay)",
+          same_rest)
+    check("... and the pause alerts differ from the pause check on's in some streams (the test sees a change)",
+          differ > 0, f"{differ} of 60")
 
 
 # ------------------------------------------------------------------ the tachycardia check
@@ -601,7 +712,7 @@ def chain(seed0: int, parts_of, ours_of, rule, records: int = 6, sec: float = 90
         want = in_order(reports, bm, covered, rule)
         st["rule"] += kinds(want)
         st["plain"] += kinds(in_order(reports, bm, covered))
-        track, dl, got = B.BeatTrack(), DecisionLayer(), []
+        track, dl, got = B.BeatTrack(), DecisionLayer(PAUSE_ON), []      # the rule as evaluated holds pauses
         ev = sorted([((s + BLEN) / FS, 0, ("b", s, an, c)) for s, an, c in windows]
                     + [(t, 1, ("r", r)) for t, r in reports.items()], key=lambda e: (e[0], e[1]))
         for t, _, p in ev:
@@ -659,6 +770,7 @@ def main() -> int:
     rule_tests()
     beat_tests()
     layer_tests()
+    pause_off_tests()
     tachy_tests()
     chain_tests()
     print("\n" + ("ALL CHECKS PASSED" if ok else "SOME CHECKS FAILED"))

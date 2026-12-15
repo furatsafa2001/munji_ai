@@ -135,11 +135,10 @@ Rate rules (rate engine)
 
 Rate check by the beat model (config.BEAT_CHECK; rules/beat_check.py)
     Most false rate alerts come from beats the rate engine's detector missed.
-    Before a brady or pause finding is sent, the beat model's beats in the
-    same 40 s window go through the rate engine's own rules: a brady finding
-    is kept only if they give a brady finding too, a pause only if they give
-    a pause or an asystole. A window the beat model did not cover whole keeps
-    every finding. A held finding counts as no finding, as the gate's
+    Before a brady finding is sent, the beat model's beats in the same 40 s
+    window go through the rate engine's own rules: it is kept only if they
+    give a brady finding too. A window the beat model did not cover whole
+    keeps every finding. A held finding counts as no finding, as the gate's
     rejection does, so an alert in progress can end and a later one start.
     Passed its bars twice (experiments/beat_check_eval.py and
     beat_check_more.py); experiments/beat_check_app.py checks that this
@@ -153,33 +152,42 @@ Rate check by the beat model (config.BEAT_CHECK; rules/beat_check.py)
     (experiments/tachy_check_eval.py); experiments/tachy_check_app.py checks
     that this layer gives the alerts that run measured.
 
+    Pause (DecisionConfig.beat_check_pause, config.BEAT_CHECK_PAUSE, off
+    since 15 December 2026; docs/beat_check_pause.md): with it on, a pause is
+    kept only if the beat model's beats give a pause or an asystole, the rule
+    measured until then. Off, the absence family neither waits nor is checked:
+    it is decided when its window comes, as with the check off, while brady
+    (and tachy) wait. The beat model can count a P wave or noise inside a real
+    pause as a beat, and the check then held the pause.
+
     The check needs the beat model's beats to be final: 10 to 17.5 s after
     the rate window ends (the beat window that starts in its last 10 s must
-    end). So the brady and absence families, and the tachy family with its
-    check on, are decided in window order as their beats become final
+    end). So the brady family, and the absence and tachy families with their
+    checks on, are decided in window order as their beats become final
     (on_beat_check, or a later on_rate); each alert keeps its window's time t
     and carries how late it went out (evidence "delay_s"). Waiting is
     bounded: after BEAT_CHECK_MAX_WAIT_SEC (one beat window, 20 s) a window
     is decided without the check, so a stalled beat model never holds an
     alert back longer. Everything else (the fast-narrow family, the technical
-    notices, and tachycardia with its check off) is decided when the window
-    comes, as before. A fast-narrow event (on_fast_narrow) that comes while a
-    sustained tachycardia waits for the check is sent, not entered under it:
-    the tachycardia alert is not out yet and may yet be held (UNSURE sends),
-    so at worst both are sent for one episode.
+    notices, and pause and tachycardia with their checks off) is decided when
+    the window comes, as before. A fast-narrow event (on_fast_narrow) that
+    comes while a sustained tachycardia waits for the check is sent, not
+    entered under it: the tachycardia alert is not out yet and may yet be
+    held (UNSURE sends), so at worst both are sent for one episode.
 
     Asystole is never held and never waits: it is sent when its window
-    comes, unless the absence episode is sure to be open with asystole
-    already told, worked out from the windows decided and, for the windows
-    still waiting, with each waiting pause counted as no finding (the case
-    in which the episode is likeliest to have ended). So no asystole the
-    in-order rule would send is late or missing; at worst one is sent twice
-    in an episode, when the episode would have ended had the waiting pauses
-    all been held, and the check kept one of them. A pause alert is not sent
-    for a moment at or before an asystole already sent: the person has been
-    told the more urgent thing. The check is on from the first
-    on_beat_check; until then, and with DecisionConfig.beat_check off, every
-    family is decided at once as before. tests/test_beat_check.py is the
+    comes (with the pause check off, as the rest of its family is). With the
+    pause check on, it is sent then unless the absence episode is sure to be
+    open with asystole already told, worked out from the windows decided
+    and, for the windows still waiting, with each waiting pause counted as
+    no finding (the case in which the episode is likeliest to have ended).
+    So no asystole the in-order rule would send is late or missing; at worst
+    one is sent twice in an episode, when the episode would have ended had
+    the waiting pauses all been held, and the check kept one of them. A
+    pause alert is not sent for a moment at or before an asystole already
+    sent: the person has been told the more urgent thing. The check is on
+    from the first on_beat_check; until then, and with
+    DecisionConfig.beat_check off, every family is decided at once as before. tests/test_beat_check.py is the
     behaviour the Dart port must match here.
 
 Second search for missed beats (rules/gap_search.py, switch GAP_SEARCH, off)
@@ -455,6 +463,7 @@ class DecisionConfig:
     vfvt_zone: tuple = tuple(C.VFVT_NAME_ZONE)   # P(VT) at or below: VF; at or above: VT
     beat_check: bool = C.BEAT_CHECK
     beat_check_tachy: bool = C.BEAT_CHECK_TACHY   # the tachy family waits for the beat check too
+    beat_check_pause: bool = C.BEAT_CHECK_PAUSE   # the absence family waits for it too (off: decided at once)
     beat_check_max_wait: float = C.BEAT_CHECK_MAX_WAIT_SEC
     rate_vote: tuple | None = field(default_factory=_rate_vote_default)   # (n, m) or None: window agreement
 
@@ -613,10 +622,10 @@ class DecisionLayer:
         self.patch_qrs_mv = None
         self._small_tries = 0
         self.runs = {"couplets": 0, "triplets": 0}
-        # the beat model's check before brady and pause alerts (on_beat_check)
+        # the beat model's check before brady and tachycardia alerts, and pauses with its switch (on_beat_check)
         self._bc_on = False                   # on from the first on_beat_check
         self._now = -np.inf                   # the latest time any input brought
-        self._waiting: deque = deque()        # rate windows whose brady and absence families wait
+        self._waiting: deque = deque()        # rate windows whose checked families wait (_checked_families)
         self._bc_beats: list = []             # final beat-model beats (samples), placed and floored
         self._bc_spans: list = []             # analysed beat-window spans (samples), merged
         self._bc_final = -1                   # beats and spans are final before this sample
@@ -746,11 +755,12 @@ class DecisionLayer:
                 lead_off: bool | None = None, complete: bool = True) -> list[Alert]:
         """One rate-engine window ending at t. lead_off: True, False, or None if unknown.
 
-        With the beat check on (on_beat_check called), its brady and absence
-        findings (and tachy ones, with cfg.beat_check_tachy) wait for the beat
-        model's beats and are decided from a later call; an asystole among
-        them is sent now. The returned alerts can then include those of
-        earlier windows, each with its own t."""
+        With the beat check on (on_beat_check called), its brady findings (and
+        tachy ones with cfg.beat_check_tachy, absence ones with
+        cfg.beat_check_pause) wait for the beat model's beats and are decided
+        from a later call; an asystole among them is sent now. The returned
+        alerts can then include those of earlier windows, each with its own t.
+        The families that do not wait are decided now, as with the check off."""
         self._now = max(self._now, float(t))
         notices = self._rate_notices(t, usable, lead_off, complete)
         found = self._counted(rate, usable, lead_off, complete)
@@ -759,7 +769,8 @@ class DecisionLayer:
         if not self._checking():
             return self._emit(notices + self._rate_step(t, found, tuple(RATE_FAMILIES), analysed=analysed))
         checked = self._checked_families()
-        out = notices + self._rate_step(t, found, tuple(f for f in RATE_FAMILIES if f not in checked))
+        out = notices + self._rate_step(t, found, tuple(f for f in RATE_FAMILIES if f not in checked),
+                                        analysed=analysed)
         late = [f for f in found if f.family in checked]
         asystole = any(f.kind == "asystole" for f in late)
         if asystole:
@@ -950,8 +961,10 @@ class DecisionLayer:
         return self.cfg.beat_check and self._bc_on
 
     def _checked_families(self) -> tuple:
-        """The families the beat check holds back: CHECKED_FAMILIES, and tachy with cfg.beat_check_tachy."""
-        return CHECKED_FAMILIES + (TACHY_CHECKED if self.cfg.beat_check_tachy else ())
+        """The families the beat check holds back, in RATE_FAMILIES order: absence with cfg.beat_check_pause,
+        CHECKED_FAMILIES, and tachy with cfg.beat_check_tachy."""
+        return ((PAUSE_CHECKED if self.cfg.beat_check_pause else ()) + CHECKED_FAMILIES
+                + (TACHY_CHECKED if self.cfg.beat_check_tachy else ()))
 
     def _asystole_now(self, t: float, late: list) -> list:
         """Send this window's asystole now, unless the absence episode is sure
@@ -991,7 +1004,7 @@ class DecisionLayer:
             if final and self._covered(end - win, end):
                 lo, hi = bisect.bisect_left(self._bc_beats, end - win), bisect.bisect_left(self._bc_beats, end)
                 found, held = check_findings(found, report_from_beats(self._bc_beats[lo:hi], end - win, end),
-                                             tachy=self.cfg.beat_check_tachy)
+                                             tachy=self.cfg.beat_check_tachy, pause=self.cfg.beat_check_pause)
                 self.beat_check_counts["checked"] += 1
                 self.beat_check_counts["held_brady"] += int(any(f.family == "brady" for f in held))
                 self.beat_check_counts["held_pause"] += int(any(f.kind == "pause" for f in held))
@@ -1488,9 +1501,12 @@ RATE_FAMILIES = {
 
 # The families the beat check can hold back (rules/beat_check.check_findings):
 # decided when the beat model's beats are final. The others are decided at once.
-# The tachy family joins them with DecisionConfig.beat_check_tachy
-# (config.BEAT_CHECK_TACHY): DecisionLayer._checked_families.
-CHECKED_FAMILIES = ("absence", "brady")
+# The absence family joins them with DecisionConfig.beat_check_pause
+# (config.BEAT_CHECK_PAUSE, off) and the tachy family with
+# DecisionConfig.beat_check_tachy (config.BEAT_CHECK_TACHY):
+# DecisionLayer._checked_families.
+PAUSE_CHECKED = ("absence",)
+CHECKED_FAMILIES = ("brady",)
 TACHY_CHECKED = ("tachy",)
 
 # The families window agreement (DecisionConfig.rate_vote) holds: pause and

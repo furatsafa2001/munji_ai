@@ -636,9 +636,10 @@ FAST_NARROW_LABEL = False
 # Windows the rate engine runs on, derived from the definitions above, not
 # chosen. 40 s holds a 30 s sustained run whole (40 - 2.5 > 30), and so also a
 # gap longer than 6 s and a 5-beat run at any rate a heart can hold. Latency is
-# the definition itself (30 s, or the gap) plus at most one stride; brady,
-# pause and sustained tachycardia alerts wait 10 to 17.5 s more for the beat
-# model check (BEAT_CHECK, BEAT_CHECK_TACHY).
+# the definition itself (30 s, or the gap) plus at most one stride; brady and
+# sustained tachycardia alerts wait 10 to 17.5 s more for the beat model check
+# (BEAT_CHECK, BEAT_CHECK_TACHY), and pause alerts too with BEAT_CHECK_PAUSE
+# (off).
 RULES_WINDOW_SEC = 40.0
 RULES_STRIDE_SEC = 2.5
 
@@ -675,12 +676,14 @@ RATE_VOTE = False
 RATE_VOTE_RULE = (3, 4)
 
 # ------------------------------------------------------- beat model check
-# Before a brady or pause finding is sent, the beat model's beats in the same
-# 40 s window go through the rate engine's own rules (rules/beat_check.py,
-# DecisionLayer.on_beat_check). A brady finding is kept only if those beats
-# give a brady finding too; a pause only if they give a pause or an asystole.
-# Asystole is never held: it is sent when its window comes. Tachycardia is
-# checked too with BEAT_CHECK_TACHY (below); the rest are not checked.
+# Before a brady finding is sent, the beat model's beats in the same 40 s
+# window go through the rate engine's own rules (rules/beat_check.py,
+# DecisionLayer.on_beat_check): it is kept only if those beats give a brady
+# finding too. A pause was checked the same way until 15 December 2026 (kept
+# only if they give a pause or an asystole); it is not checked now
+# (BEAT_CHECK_PAUSE, below). Asystole is never held: it is sent when its
+# window comes. Tachycardia is checked too with BEAT_CHECK_TACHY (below); the
+# rest are not checked.
 # Insertable cardiac monitors add a second look of this kind before a pause
 # alert is sent (Medtronic AccuRhythm AI, a cloud filter of pause and AF
 # alerts). The rule passed its bars, fixed before each
@@ -703,10 +706,24 @@ BEAT_CHECK = True
 # tachycardia alerts then wait 10 to 17.5 s more, as brady and pause alerts
 # do. Works only with BEAT_CHECK on.
 BEAT_CHECK_TACHY = True
+# The same check before a pause finding: off since 15 December 2026, the
+# team's decision (docs/beat_check_pause.md). The beat model can count a
+# P wave or noise inside a real pause as a beat, and the check then held the
+# pause: of the 18 clean built pauses it held on the new Icentia11k patients, 3
+# were broken by P waves, as in a heart block, and 4 by noise in the recording
+# (experiments/beat_check_v3_why.py, read by eye). Not checking pauses, or
+# holding one only when the beats in the gap are alike the patient's own beat
+# (experiments/beat_check_alike_eval.py), lost none of them; the second sent
+# 3.31 false alerts per 24 h fewer on those patients (76.54 against 79.85) but
+# needs the gap search in the app, so the simpler rule was taken. A pause is
+# then decided when its window comes, as with BEAT_CHECK off; brady and
+# tachycardia keep the check. Works only with BEAT_CHECK on.
+BEAT_CHECK_PAUSE = False
 # The beats of a rate window are final once the beat window that starts in its
 # last 10 s has ended: 10 to 17.5 s after the rate window ends (beat windows
-# 20 s every 10 s, rate windows every 2.5 s). Brady, pause and (with
-# BEAT_CHECK_TACHY) tachycardia findings wait for that. Derived, not chosen: a
+# 20 s every 10 s, rate windows every 2.5 s). Brady findings, and with their
+# switches on tachycardia (BEAT_CHECK_TACHY) and pause (BEAT_CHECK_PAUSE)
+# findings, wait for that. Derived, not chosen: a
 # finding waits at most one beat window, then is sent unchecked, so a stalled
 # beat model never holds a rate alert back longer.
 BEAT_CHECK_MAX_WAIT_SEC = WINDOW_SEC["beat"]

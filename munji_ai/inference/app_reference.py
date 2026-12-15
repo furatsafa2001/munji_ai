@@ -98,7 +98,8 @@ Not covered (open, for the app side)
 - One wear per run: a moved patch (a new patch-on, every template made again), and a restarted app that gets
   its stored templates back, are not run here.
 - Switches that are off stay off: the own-beat check, VF/VT naming (the namer runs in shadow mode), the template
-  update, window agreement, the second search for missed beats, the size memory.
+  update, window agreement, the second search for missed beats, the size memory, the beat check before a pause
+  (config.BEAT_CHECK_PAUSE, off since 15 December 2026).
 - A recording shorter than 30 min whose first qualifying stretch is in its last 39 s: the evaluations found that
   template (they read the whole recording first); the stream finds it only at the end, when nothing is left to
   use it.

@@ -27,7 +27,7 @@ The model labels every sample of a 20 s window as background, N, PAC or PVC. Eac
 |---|---|---|
 | PVC burden | share of beats that are PVCs, per hour and per day (AHA/ACC/HRS 2017 and EHRA 2014 tiers: 5%, 10%, 15%) | doctor's report |
 | PAC count, bigeminy, trigeminy, couplets, triplets, NSVT | counts and patterns (3 cycles or more for bigeminy and trigeminy) | doctor's report |
-| Second check before brady and pause alerts | the rate engine's own rules run on the model's beats; a brady or pause alert goes out only if they agree (`config.BEAT_CHECK`) | caregiver alerts, 10 to 17.5 s later |
+| Second check before brady and tachycardia alerts | the rate engine's own rules run on the model's beats; a brady or tachycardia alert goes out only if they agree (`config.BEAT_CHECK`, `BEAT_CHECK_TACHY`). Pauses are not checked since 15 December 2026: the model can count a P wave or noise inside a real pause as a beat (`config.BEAT_CHECK_PAUSE`, `docs/beat_check_pause.md`) | caregiver alerts, 10 to 17.5 s later |
 | Sustained VT path 2 | 80% or more PVCs over 30 s above 100 bpm | "WCT, possible VT". Fired on 0 of 11 real sustained VT (§7.6); WCT comes from the template comparator |
 
 **What it is not for.** It is not a VT detector: inside sustained VT it calls most beats normal (§7.6). Sustained VT and WCT are caught by ShockableNet and the template comparator. It does not read P waves, ST segments or AV conduction.

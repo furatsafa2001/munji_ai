@@ -170,7 +170,11 @@ EXPECT = {
     "wct": [("WCT", 145.0, 185.0)],
     "small": [("small_signal", 40.0, 40.0)],
 }
-ALLOWED = {"profound": ("sustained_bradycardia",)}
+# Alerts a case may send besides its expected ones. The asystole case: its pause (no beat for over 3 s) before the
+# asystole, since the beat check holds no pause (config.BEAT_CHECK_PAUSE off, 15 December 2026): a pause is sent when
+# its window comes, and the episode escalates to asystole. Before, the pause waited for the check and was not sent
+# after the asystole.
+ALLOWED = {"profound": ("sustained_bradycardia",), "asystole": ("pause",)}
 
 
 def beat_times(segments, seed: int, start: float = 0.5) -> tuple:

@@ -52,8 +52,9 @@ def tachy():
     return Finding("sustained_tachycardia", "critical", 190.0)
 
 
-def layer(rule=(3, 4)):
-    return DecisionLayer(DecisionConfig(rate_vote=rule))
+def layer(rule=(3, 4), pause=False):
+    """pause: the beat check holds pauses too (DecisionConfig.beat_check_pause; off in the app since 15 Dec 2026)."""
+    return DecisionLayer(DecisionConfig(rate_vote=rule, beat_check_pause=pause))
 
 
 def run(dl, windows, t0=40.0):
@@ -146,9 +147,8 @@ def unsure_tests() -> None:
     check("findings in windows that could not judge them do not count (the leads off)", got == [], str(got))
 
 
-def beat_check_tests() -> None:
-    print("\nWith the beat check on: voted in the order the windows are decided\n")
-    dl = layer()
+def three_pauses(dl) -> list:
+    """Three pause windows and a quiet one, each followed by the beat window that makes its beats final."""
     dl.on_beat_check(BeatUpdate(0.0, EMPTY, [], -1))
     got = []
     for i, fs in enumerate([[pause()], [pause()], [pause()], []]):
@@ -156,23 +156,34 @@ def beat_check_tests() -> None:
         got += [(a.t, a.kind, a.evidence.get("delay_s")) for a in dl.on_rate(t, rate(*fs), lead_off=False)]
         got += [(a.t, a.kind, a.evidence.get("delay_s"))
                 for a in dl.on_beat_check(BeatUpdate(t, EMPTY, [], int(round(t * FS)) + 1))]
-    check("three pause windows decided unchecked: sent at the third window's time, with its delay",
-          [(t, k) for t, k, _ in got] == [(45.0, "pause")] and got[0][2] is not None, str(got))
+    return got
+
+
+def beat_check_tests() -> None:
+    print("\nWith the beat check on: voted in the order the windows are decided\n")
+    got = three_pauses(layer(pause=True))
+    check("the pause check on: three pause windows decided unchecked: sent at the third window's time, with its "
+          "delay", [(t, k) for t, k, _ in got] == [(45.0, "pause")] and got[0][2] is not None, str(got))
+    got = three_pauses(layer())
+    check("the pause check off (the app): sent at the third window's time, decided when it came (no delay)",
+          [(t, k) for t, k, _ in got] == [(45.0, "pause")] and got[0][2] is None, str(got))
     dl = layer()
     dl.on_beat_check(BeatUpdate(0.0, EMPTY, [], -1))
     now = dl.on_rate(40.0, rate(asystole()), lead_off=False)
     later = dl.on_beat_check(BeatUpdate(40.0, EMPTY, [], int(40.0 * FS) + 1))
     check("an asystole is sent when its window comes, and not again when the window is decided",
           [a.kind for a in now] == ["asystole"] and later == [], f"{[a.kind for a in now]}, {later}")
-    dl = layer()
-    dl.on_beat_check(BeatUpdate(0.0, EMPTY, [], -1))
-    got = []
-    for i, kw in enumerate([{}, {"lead_off": True}, {"lead_off": True}]):
-        t = 40.0 + i * STRIDE
-        got += [a.kind for a in dl.on_rate(t, rate(pause()) if i == 0 else rate(), **{"lead_off": False, **kw})]
-        got += [a.kind for a in dl.on_beat_check(BeatUpdate(t, EMPTY, [], int(round(t * FS)) + 1))]
-    check("a waiting pause, then the leads off: sent (the unsure windows carried through the wait)",
-          got == ["pause"], str(got))
+    for on in (True, False):
+        dl = layer(pause=on)
+        dl.on_beat_check(BeatUpdate(0.0, EMPTY, [], -1))
+        got = []
+        for i, kw in enumerate([{}, {"lead_off": True}, {"lead_off": True}]):
+            t = 40.0 + i * STRIDE
+            got += [a.kind for a in dl.on_rate(t, rate(pause()) if i == 0 else rate(), **{"lead_off": False, **kw})]
+            got += [a.kind for a in dl.on_beat_check(BeatUpdate(t, EMPTY, [], int(round(t * FS)) + 1))]
+        check("a waiting pause, then the leads off: sent (the unsure windows carried through the wait)" if on else
+              "the pause check off: a pause, then the leads off: sent (decided at once, unsure as with the check off)",
+              got == ["pause"], str(got))
 
 
 def same_as_off_tests() -> None:

@@ -219,11 +219,18 @@ def main() -> int:
     ref = ran(case)
     lo = case.notes["last_beat"] + C.ASYSTOLE_CRITICAL_SEC
     got, rest = only(ref, "asystole")
-    check("asystole, critical, delay 0, within one stride of 6 s after the last beat, at = t + 4",
-          len(got) == 1 and lo < got[0].t <= lo + C.RULES_STRIDE_SEC and got[0].evidence.get("delay_s") == 0.0
+    check("asystole, critical, within one stride of 6 s after the last beat, at = t + 4, decided when its window "
+          "came (no delay_s: the pause check is off, config.BEAT_CHECK_PAUSE)",
+          len(got) == 1 and lo < got[0].t <= lo + C.RULES_STRIDE_SEC and got[0].evidence.get("delay_s") is None
           and got[0].severity == "critical" and got[0].at == got[0].t + 4.0,
           f"{kinds(ref)}, last beat {case.notes['last_beat']:.3f} s")
-    check("no pause alert, nothing else", not rest, str(kinds(ref)))
+    lo_p = case.notes["last_beat"] + C.PAUSE_WARNING_SEC
+    check("before it its pause, warning, within one stride of 3 s after the last beat, at = t + 4, no delay_s; "
+          "nothing else (with the pause check on, as until 15 Dec 2026, the pause waited and was not sent after "
+          "the asystole)",
+          len(rest) == 1 and rest[0].kind == "pause" and rest[0].severity == "warning"
+          and lo_p < rest[0].t <= lo_p + C.RULES_STRIDE_SEC and rest[0].t < got[0].t
+          and rest[0].evidence.get("delay_s") is None and rest[0].at == rest[0].t + 4.0, str(kinds(ref)))
 
     print("brady")
     case = S.make_case("brady")

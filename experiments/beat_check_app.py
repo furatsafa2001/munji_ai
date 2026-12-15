@@ -186,10 +186,11 @@ def app_alerts(x: np.ndarray, p5, windows: list, reps: dict, cfg=None) -> list:
 
 def brady_pause():
     """The decision layer as beat_check_eval.py and beat_check_more.py measured the check: on brady and pause only
-    (the tachycardia check, config.BEAT_CHECK_TACHY, has its own replay: tachy_check_app.py)."""
+    (the tachycardia check, config.BEAT_CHECK_TACHY, has its own replay: tachy_check_app.py). The pause check is
+    off in the app since 15 December 2026 (config.BEAT_CHECK_PAUSE); it is on here, as measured."""
     from munji_ai.decision.decision_layer import DecisionConfig
 
-    return DecisionConfig(beat_check_tachy=False)
+    return DecisionConfig(beat_check_tachy=False, beat_check_pause=True)
 
 
 def labelled(beats, n: int, skip) -> list:

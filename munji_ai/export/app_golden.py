@@ -87,6 +87,20 @@ The file's run, after the fix (15 December 2026, Safa's Mac, 107 s): E1 to E5 as
 cases pass step 2's judge, noise sends VF/VT at 135 s; the app's TFLite files give 17 of 17 cases "same"; pushed
 37 at a time, 17 of 17 "same"; 6.0 MB; no sample past the int16 limits. Every alert as in the first run.
 
+Made again for the pause decision (written 15 December 2026, before any run): the beat check no longer holds a
+pause (config.BEAT_CHECK_PAUSE off; docs/beat_check_pause.md), so a pause is decided when its window comes, as the
+asystole always was. Expected: every answer as in the file before, but synthetic/asystole's: a pause at 125.0 s
+(at 129.0 s) before its asystole at 127.5 s (at 131.5 s), in its alerts and its report's. Before, that pause waited
+for the check, the asystole went out first, and a pause is not sent after an asystole already sent.
+experiments/pause_check_off_eval.py checks this on the models first, three ways. Step 2's judge now allows a pause
+before the asystole (experiments/app_reference_synthetic.ALLOWED): the absence episode escalates from pause to
+asystole, as it did before the check. E1 to E5 as before.
+
+Made again (15 December 2026, Safa's Mac, 55 s; experiments/pause_check_off_eval.py first: E1 to E5 as expected):
+E1 to E5 as expected. 12 of 13 synthetic cases pass step 2's judge, noise sends VF/VT at 135 s; TFLite 17 of 17
+"same"; pushed 37 at a time, 17 of 17 "same"; 6.0 MB; no sample past the int16 limits. synthetic/asystole: a pause
+at 125.0 s, then its asystole at 127.5 s; every other case's alerts as before.
+
 Not covered, to be agreed with the app side first: lost packets and new connections (a jump of the sequence number,
 a sequence that starts again); whether the ECG keeps coming while a lead is off (this file assumes it does, with the
 lead status off); the patch's first 30 s (it settles and sends no ECG) and charging (no ECG).
