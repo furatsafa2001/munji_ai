@@ -3,6 +3,7 @@
 
     python -m munji_ai.export.app_golden --tflite              # make the file; the app's TFLite files checked too
     python -m munji_ai.export.app_golden --check port.json     # a port's answers against the file
+    python -m munji_ai.export.app_golden --check port.json --stages decoded filter   # a port built stage by stage
     python -m munji_ai.export.app_golden --only synthetic/vf   # a quick look at one case (written to --out)
 
 Why. The Dart port runs the app's path from the patch's Bluetooth packets to the alerts. Each part was checked on
@@ -56,6 +57,10 @@ How a port is checked (--check), the tolerances of exports/beat_path_raw_golden.
     A case is "same" when nothing differs, "same within the tolerances" when only exempted decisions differ;
     "look" when decisions differ though every value is within its tolerance (a line or a threshold nearly tied,
     and what followed it); "DIFFERS" when a value is out of its tolerance or a stage is missing or misplaced.
+--stages (added 15 December 2026, for a port built stage by stage): only the stages named are compared, each as
+above; the others are "not checked", there or missing, and the result opens with "PARTIAL: n of 14 stages checked"
+and names them. It passes when the stages named give the reference's answers; that is not the port matching. Without
+--stages every stage is compared and a missing one DIFFERS: the port matches only so.
 
 Expected answer (written 15 December 2026, before any run; ours):
   E1. the 13 synthetic cases, from their packets, send the alerts experiments/app_reference_synthetic.py's run of
@@ -386,32 +391,41 @@ def _near(mean, line: float) -> bool:
     return mean is not None and abs(mean - line) < TOL["near_line"]
 
 
-def compare(exp: dict, got: dict) -> dict:
-    """A port's answers against a case's: {"verdict", "values": [...], "decisions": [...], "exempt": {...}}."""
+def compare(exp: dict, got: dict, stages=STAGES) -> dict:
+    """A port's answers against a case's: {"verdict", "values": [...], "decisions": [...], "exempt": {...},
+    "not_checked": [...]}. Only `stages` are compared (every stage by default); the others are not checked, there
+    or missing."""
+    want = set(stages)
+    skipped = [s for s in STAGES if s not in want]
     values, decisions, exempt = [], [], {"near the line": 0, "near a tie": 0}
     for stage in STAGES:
-        if stage not in got:
+        if stage in want and stage not in got:
             values.append(f"{stage}: missing")
     if values:
-        return {"verdict": "DIFFERS", "values": values, "decisions": decisions, "exempt": exempt}
-    d_e, d_g = exp["decoded"], got["decoded"] if isinstance(got["decoded"], dict) else {}
-    if d_g.get("samples") != d_e["samples"]:
-        values.append(f"decoded: {d_g.get('samples')} samples, expected {d_e['samples']}")
-    else:
-        a, b = np.asarray(d_e["mv"], float), np.asarray(d_g.get("mv", []), float)
-        if a.shape != b.shape:
-            values.append(f"decoded: {b.size} values, expected {a.size}")
-        elif a.size and np.max(np.abs(a - b)) > TOL["decoded_mv"]:
-            i = int(np.argmax(np.abs(a - b)))
-            values.append(f"decoded: {abs(a[i] - b[i]):.2e} mV at sample {i * FILTER_EVERY}")
-    f_e, f_g = np.asarray(exp["filter"], float), np.asarray(got["filter"], float)
-    if f_e.shape != f_g.shape:
-        values.append(f"filter: {f_g.size} samples, expected {f_e.size}")
-    elif f_e.size and np.max(np.abs(f_e - f_g)) > TOL["filter_mv"]:
-        i = int(np.argmax(np.abs(f_e - f_g)))
-        values.append(f"filter: {abs(f_e[i] - f_g[i]):.2e} mV at sample {i * FILTER_EVERY}")
+        return {"verdict": "DIFFERS", "values": values, "decisions": decisions, "exempt": exempt,
+                "not_checked": skipped}
+    if "decoded" in want:
+        d_e, d_g = exp["decoded"], got["decoded"] if isinstance(got["decoded"], dict) else {}
+        if d_g.get("samples") != d_e["samples"]:
+            values.append(f"decoded: {d_g.get('samples')} samples, expected {d_e['samples']}")
+        else:
+            a, b = np.asarray(d_e["mv"], float), np.asarray(d_g.get("mv", []), float)
+            if a.shape != b.shape:
+                values.append(f"decoded: {b.size} values, expected {a.size}")
+            elif a.size and np.max(np.abs(a - b)) > TOL["decoded_mv"]:
+                i = int(np.argmax(np.abs(a - b)))
+                values.append(f"decoded: {abs(a[i] - b[i]):.2e} mV at sample {i * FILTER_EVERY}")
+    if "filter" in want:
+        f_e, f_g = np.asarray(exp["filter"], float), np.asarray(got["filter"], float)
+        if f_e.shape != f_g.shape:
+            values.append(f"filter: {f_g.size} samples, expected {f_e.size}")
+        elif f_e.size and np.max(np.abs(f_e - f_g)) > TOL["filter_mv"]:
+            i = int(np.argmax(np.abs(f_e - f_g)))
+            values.append(f"filter: {abs(f_e[i] - f_g[i]):.2e} mV at sample {i * FILTER_EVERY}")
     for stage, keys in (("gate", None), ("comparator", ("beats",)), ("shockable", ("p", "p_vt", "mean")),
                         ("rhythm", ("p", "mean")), ("beat", ("mean",)), ("rate", ("mean",))):
+        if stage not in want:
+            continue
         e, g = exp[stage], got[stage]
         if len(e) != len(g):
             values.append(f"{stage}: {len(g)} rows, expected {len(e)}")
@@ -430,7 +444,7 @@ def compare(exp: dict, got: dict) -> dict:
             if bad:
                 values.append(f"{stage} at {re_['t']} s: {', '.join(bad)}")
                 break
-    for stage in ("beat", "rate", "shockable", "rhythm"):
+    for stage in [s for s in ("beat", "rate", "shockable", "rhythm") if s in want]:
         for re_, rg in zip(exp[stage], got[stage]):
             for k in [k for k in ("usable", "lead_off", "findings", "beats")
                       if k in re_ and not _close(re_[k], rg.get(k), 0.0)]:
@@ -440,13 +454,13 @@ def compare(exp: dict, got: dict) -> dict:
                     exempt["near a tie"] += 1
                 else:
                     decisions.append(f"{stage} at {re_['t']} s: {k}")
-    for re_, rg in zip(exp["comparator"], got["comparator"]):
+    for re_, rg in zip(exp["comparator"], got["comparator"]) if "comparator" in want else ():
         if [b[2:] for b in re_["beats"]] != [b[2:] for b in rg.get("beats", [])]:
             decisions.append(f"comparator at {re_['t']} s: unlike or plausible")
-    for stage in ("patch_on", "fast_narrow", "calls", "recordings", "report"):
+    for stage in [s for s in ("patch_on", "fast_narrow", "calls", "recordings", "report") if s in want]:
         if not _close(exp[stage], got[stage], TOL["time_s"]):
             decisions.append(f"{stage}")
-    ea, ga = exp["alerts"], got["alerts"]
+    ea, ga = (exp["alerts"], got["alerts"]) if "alerts" in want else ([], [])
     if len(ea) != len(ga) or any(a[1:4] != b[1:4] or abs(a[0] - b[0]) > TOL["time_s"]
                                  or abs(a[4] - b[4]) > TOL["time_s"] for a, b in zip(ea, ga)):
         decisions.append("alerts: " + "; ".join(f"{a[1]} at {a[0]:.3f} s" for a in ga[:6])
@@ -459,7 +473,7 @@ def compare(exp: dict, got: dict) -> dict:
         verdict = "same within the tolerances"
     else:
         verdict = "same"
-    return {"verdict": verdict, "values": values, "decisions": decisions, "exempt": exempt}
+    return {"verdict": verdict, "values": values, "decisions": decisions, "exempt": exempt, "not_checked": skipped}
 
 
 def tied(re_: dict, rg: dict) -> bool:
@@ -474,9 +488,20 @@ def _comparator_close(e, g) -> bool:
     return all(b[0] == c[0] and abs(b[1] - c[1]) <= TOL["p"] for b, c in zip(e, g))
 
 
-def check(golden: dict, port: dict) -> tuple:
-    """(lines, every case same or same within the tolerances)."""
+def check(golden: dict, port: dict, stages=None) -> tuple:
+    """(lines, every case same or same within the tolerances). stages: the stages compared, every one by default
+    (--stages); a name not among STAGES, or none, is refused (ValueError). With fewer than all, the first line says
+    PARTIAL and which stages were not checked."""
+    if stages is not None:
+        unknown = sorted(set(stages) - set(STAGES))
+        if unknown or not stages:
+            raise ValueError(f"stages {unknown or '(none)'}: the stages are {', '.join(STAGES)}")
+    chosen = STAGES if stages is None else tuple(s for s in STAGES if s in set(stages))
+    skipped = [s for s in STAGES if s not in chosen]
     lines, ok = [], True
+    if skipped:
+        lines.append(f"PARTIAL: {len(chosen)} of {len(STAGES)} stages checked ({', '.join(chosen)}); not checked: "
+                     f"{', '.join(skipped)}")
     cases = port.get("cases", {})
     for case in golden["cases"]:
         got = cases.get(case["name"])
@@ -484,7 +509,7 @@ def check(golden: dict, port: dict) -> tuple:
             lines.append(f"{case['name']}: not in the port's file")
             ok = False
             continue
-        r = compare(case["expected"], got)
+        r = compare(case["expected"], got, chosen)
         ok = ok and r["verdict"] in VERDICTS[:2]
         ex = ", ".join(f"{k} {n}" for k, n in r["exempt"].items() if n)
         lines.append(f"{case['name']}: {r['verdict']}" + (f" (exempt: {ex})" if ex else ""))
@@ -571,6 +596,9 @@ def expected_lines(cases: list, body: dict, size_mb: float, synthetic_pass: dict
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", type=Path, help="a port's answers (JSON): compare them with --golden")
+    ap.add_argument("--stages", nargs="+", choices=STAGES, default=None,
+                    help="with --check: compare only these stages, for a port built stage by stage (PARTIAL); "
+                         "every stage by default")
     ap.add_argument("--golden", type=Path, default=OUT)
     ap.add_argument("--tflite", action="store_true", help="also run the app's TFLite files and compare (E2)")
     ap.add_argument("--only", nargs="*", default=None, help="case names, or synthetic / real")
@@ -585,8 +613,11 @@ def main(argv=None) -> int:
         if not a.golden.exists() or not a.check.exists():
             print(f"no {a.golden if not a.golden.exists() else a.check}")
             return 1
-        lines, ok = check(json.loads(a.golden.read_text()), json.loads(a.check.read_text()))
-        print("\n".join(lines) + ("\n-> the port gives the reference's answers" if ok else "\n-> it does not (above)"))
+        lines, ok = check(json.loads(a.golden.read_text()), json.loads(a.check.read_text()), a.stages)
+        partial = bool(lines) and lines[0].startswith("PARTIAL")
+        end = ("\n-> the port gives the reference's answers" + (" on the stages checked only (PARTIAL)" if partial
+                                                                  else "")) if ok else "\n-> it does not (above)"
+        print("\n".join(lines) + end)
         return 0 if ok else 1
 
     from ..inference.app_reference import load_models

@@ -21,6 +21,12 @@ Expected (written 15 December 2026, before the first run; the packet parts added
                 call changed: look; a usable flipped where the window's mean is within 1e-3 of its line, or beats
                 changed where the margin is under 1e-3: same within the tolerances
     check       every case of the port the same: ok; a case missing from the port: not ok
+    stages      (added 15 December 2026, before its run) a port with the decoded stage only: --stages decoded ok,
+                the first line PARTIAL, 1 of 14, the other 13 not checked; without --stages not ok (missing);
+                a decoded sample off by one count with --stages decoded: DIFFERS; a later stage changed and not
+                named: same; every stage named: as without --stages; an unknown or no stage refused; main with
+                --stages decoded on that port: 0 and PARTIAL in its output, without it: 1; argparse refuses a name
+                not among the stages
     NaN         (added after the first run) plain() writes a NaN as None; a report holding a NaN compares as the
                 same with itself and with null, a number in its place differs; main's file is strict JSON
     cinc_case   among made-up records: the first true asystole in name order with no sample missing (one with a
@@ -31,7 +37,9 @@ Expected (written 15 December 2026, before the first run; the packet parts added
 """
 
 import base64
+import contextlib
 import copy
+import io
 import importlib.util
 import json
 import sys
@@ -194,6 +202,32 @@ def main() -> int:
     lines, good = G.check(golden, {"cases": {"synthetic/small": exp["synthetic/small"]}})
     check("a case missing from the port: not ok", not good and any("not in the port" in x for x in lines))
 
+    print("stages")
+    only_decoded = {n: {"decoded": copy.deepcopy(x["decoded"])} for n, x in exp.items()}
+    lines, good = G.check(golden, {"cases": only_decoded}, ["decoded"])
+    check("decoded only, --stages decoded: ok, PARTIAL 1 of 14, 13 not checked",
+          good and lines[0].startswith(f"PARTIAL: 1 of {len(G.STAGES)} stages checked (decoded)")
+          and len(G.STAGES) == 14 and all(s in lines[0] for s in G.STAGES[1:]), lines[0])
+    lines, good = G.check(golden, {"cases": only_decoded})
+    check("decoded only, without --stages: not ok (missing)", not good and any("missing" in x for x in lines))
+    r = G.compare(e, {"decoded": copy.deepcopy(e["decoded"])}, ["decoded"])
+    check("compare: decoded only, same; 13 not checked", r["verdict"] == "same" and len(r["not_checked"]) == 13,
+          str(r))
+    bad = copy.deepcopy(e["decoded"])
+    bad["mv"][10] += BLE.MV_PER_COUNT
+    r = G.compare(e, {"decoded": bad}, ["decoded"])
+    check("a decoded sample off by one count, --stages decoded: DIFFERS", r["verdict"] == "DIFFERS", str(r["values"]))
+    later = copy.deepcopy(e)
+    later["alerts"][0][0] += 2.5
+    later["gate"][3][1] += 2e-4
+    r = G.compare(e, later, ["decoded", "filter"])
+    check("a later stage changed and not named: same", r["verdict"] == "same", str(r))
+    r_all, r_none = G.compare(e, later, G.STAGES), G.compare(e, later)
+    check("every stage named: as without --stages", r_all == r_none and r_all["verdict"] == "DIFFERS"
+          and r_all["not_checked"] == [], str(r_all["verdict"]))
+    check("an unknown stage refused", refused(lambda: G.check(golden, {"cases": only_decoded}, ["decode"])))
+    check("no stage refused", refused(lambda: G.check(golden, {"cases": only_decoded}, [])))
+
     print("NaN")
     written = G.plain({"x": [float("nan"), np.float32("nan"), 1.5]})
     check("plain() writes a NaN as None", written == {"x": [None, None, 1.5]}, str(written))
@@ -247,6 +281,21 @@ def main() -> int:
     check("--check of its own answers: 0", G.main(["--check", str(port), "--golden", str(out)]) == 0)
     check("no checkpoints: 1", G.main(["--checkpoints", str(tmp / "none"), "--only", "synthetic/small"]) == 1)
     check("--check with no files: 1", G.main(["--check", str(tmp / "p.json"), "--golden", str(tmp / "g.json")]) == 1)
+    part = tmp / "port_decoded.json"
+    part.write_text(json.dumps({"cases": {x["name"]: {"decoded": x["expected"]["decoded"]} for x in doc["cases"]}}))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        c1 = G.main(["--check", str(part), "--golden", str(out), "--stages", "decoded"])
+        c2 = G.main(["--check", str(part), "--golden", str(out)])
+    said = buf.getvalue()
+    check("--stages decoded on a decoded-only port: 0, PARTIAL said; without it: 1",
+          c1 == 0 and c2 == 1 and "PARTIAL: 1 of 14" in said and "stages checked only (PARTIAL)" in said, f"exit {c1}, {c2}")
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            G.main(["--check", str(part), "--golden", str(out), "--stages", "decode"])
+        check("argparse refuses a stage not among them", False)
+    except SystemExit as x:
+        check("argparse refuses a stage not among them", x.code == 2, str(x.code))
     paths = ("/Users/", "/home/", "/tmp/", "/mnt/", "C:\\")
     texts = [(ROOT / "munji_ai" / "export" / "app_golden.py").read_text(),
              (ROOT / "munji_ai" / "inference" / "ble_packets.py").read_text()]
