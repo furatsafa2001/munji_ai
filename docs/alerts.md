@@ -224,6 +224,13 @@ missing runs no model and is still sent, as the last column says.
   samples return, the rate engine (pause, rate) about 45 s, RhythmNet 35 to
   50 s (`app_reference.py`, Gaps). Nothing is filled in, so nothing cardiac is
   judged on samples that never came.
+- An SVT already running when the patch goes on, or one that starts in a gap,
+  is not alerted. The SVT alert needs the app's own 30 s rate just before the
+  run to be under 150 ("slower before", `docs/fast_narrow_rhythm.md`), and the
+  SVT tracker starts again with no rate before it at patch-on and after any
+  gap (`app_reference.py`, Gaps). Such a run can still reach the doctor's
+  report if it ends abruptly (a known limit by the team's decision, 16
+  December 2026).
 - A single lead can hide a run: on CinC 2015 `v131l` a true VT run was plain
   on lead II and hardly seen on V, the lead read (`experiments/cinc_strip.py`).
   That V is not the patch's CM5; what CM5 shows of such runs is not known.
