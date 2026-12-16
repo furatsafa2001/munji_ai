@@ -39,3 +39,6 @@ munji_current.zip
 *.zip
 figures/
 reports/
+# Claude Code: personal files
+CLAUDE.local.md
+.claude/settings.local.json
