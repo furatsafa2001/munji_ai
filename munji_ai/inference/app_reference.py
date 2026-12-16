@@ -91,12 +91,59 @@ beat check comes with the beat window that released it (its evidence delay_s); a
 its window, as the tracker decides. At the end of a wear, when the last sample came. `at` is the same whatever
 the chunk size.
 
+Gaps and new measurements (16 December 2026)
+--------------------------------------------
+The app reads the patch's Bluetooth by the team's rule (inference/ble_packets.PacketStream, agreed 16 December 2026);
+run_events drives this reference from those events, as the app would. What the reference does with it:
+
+    missing samples     never filled. They keep their place on the timeline (every time stays a sample time),
+                        as NaN in the signal, with why they are missing (patch, bluetooth or intended). While no
+                        packet comes, the app's clock adds them, CLOCK_MARGIN_S + one packet behind the clock
+                        (so it never counts more than the sequence will say); the first packet back adds the rest.
+    the filter          ends where the samples stop (StreamFilter.flush: the last samples are final then) and starts
+                        again on the first sample back, as at patch-on.
+    a window            with a sample missing runs no model. The decision layer gets it as the leads off: on_rate
+                        with complete=False, on_shockable with no_data (the cause: the detached-patch notice), and
+                        usable=False for RhythmNet, the beat model and the comparator; the beat check is told it was
+                        not analysed (BeatTrack.add_window). The gate's 5 s blocks with a sample missing are not run.
+    the same measurement (lost packets, a link down): the templates stay. The SVT tracker ends at the gap
+                        (FastNarrowTracker.finish) and a new one starts on the next 2.5 s grid point with the
+                        template it had; the detector's beats for the comparator start again. A patch-on search not
+                        done yet starts again after the gap.
+    a new measurement   (a lead off, the patch not streaming, charging, switched off or on again, or a gap the clock
+                        disagrees with): a new wear for the signal side. The filter, the patch-on search (templates,
+                        P wave, wide template, the patient's QRS size), the SVT tracker and the comparator's beats
+                        start from nothing; the decision layer goes on, so an alert already sent is not sent again.
+                        Until the new templates exist the comparator does not run and the rate engine has no P wave,
+                        as at the first patch-on. Each patch-on is kept (patch_ons) and the report lists them.
+    the second before a lead off   marked off when the lead off comes (mark_lead_off): no window has read it yet,
+                        because a sample is final only 4 s after it came.
+    when                a decision on samples that stopped is made when the app knows they stopped (the stop, or
+                        the clock adding missing samples): AppAlert.at is then that time.
+
+After any gap the windows come back as they end clear of it: ShockableNet about 10 s after the samples return,
+the rate engine (pause, rate) about 45 s, RhythmNet 35 to 50 s (ours: each window's length, the 2.5 s grid or its own
+stride, and the filter's 4 s). That is the cost of never filling.
+
+Expected (written 16 December 2026, before the first run; tests/test_app_reference_gaps.py, the stand-in models):
+  G1. a case with no gap fed as Bluetooth events (packets, a status every 2 s, the leads on) gives what run() gives
+      on its samples: the same alerts with the same t and `at`, the same calls, the same patch-on;
+  G2. one packet lost at 100 s: 8 samples missing, the timeline as long; no model sees a NaN; no check_patch (two
+      ShockableNet windows hold the gap, under 4 of 6); the patch-on once (the template kept);
+  G3. the link down 60 s: one check_patch, cause bluetooth, sent during the gap; no VF/VT, pause or asystole from
+      it; the same measurement;
+  G4. a lead off as the patch does it (the second before, then 35 s with no ECG, the sequence + 1): check_patch,
+      cause patch; a new measurement with a second patch-on, found again; nothing cardiac from the gap;
+  G5. charging for 60 s: no notice; a new measurement;
+  G6. no model ever gets a NaN, in any case.
+Result (16 December 2026, Linux, the stand-in models): as expected, G1 to G6. In G3 the check_patch came 7.5 s into
+the gap (the fourth ShockableNet window of six to hold it) and its `at` 2.5 s later, because the clock counts the
+missing samples CLOCK_MARGIN_S + one packet behind. The 13 synthetic cases' answers through export/app_golden.py
+(version 1, the old way in) came out byte for byte as before this change.
+
 Not covered (open, for the app side)
 ------------------------------------
-- Missing samples: how the app fills and flags a lost Bluetooth packet is not written down, so every window is
-  complete here (on_rate's complete=False is covered by tests/test_decision_layer.py).
-- One wear per run: a moved patch (a new patch-on, every template made again), and a restarted app that gets
-  its stored templates back, are not run here.
+- A restarted app that gets its stored templates back is not run here.
 - Switches that are off stay off: the own-beat check, VF/VT naming (the namer runs in shadow mode), the template
   update, window agreement, the second search for missed beats, the size memory, the beat check before a pause
   (config.BEAT_CHECK_PAUSE, off since 15 December 2026).
@@ -110,6 +157,7 @@ Every number above is from config or the module it names; nothing is tuned here.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -122,6 +170,7 @@ from ..data import preprocess as pp
 from ..data import template_pairs as TP
 from ..decision.decision_layer import DecisionConfig, DecisionLayer
 from ..export.raw_golden import StreamFilter
+from . import ble_packets as BLE
 from ..models import template_comparator as TC
 from ..models import wide_baseline as WB
 from ..rules import p_wave as PW
@@ -147,6 +196,10 @@ EDGE_SEC = TP.DETECT_EDGE_SEC
 # the comparator's cut around a detected peak: (W + 2 lag) samples, the peak at pre + lag
 _PRE, _W, _LAG, _ = TC.sizes(FS)
 CUT_BEFORE, CUT_AFTER = _PRE + _LAG, _W - _PRE + _LAG       # 85 and 136 (the peak and 135 after it)
+
+# per raw sample: -1 not reported, 0 leads on, 1 a lead off (samples there); missing samples, by why
+NO_DATA = {"bluetooth": 2, "patch": 3, "intended": 4}
+NO_DATA_OF = {v: k for k, v in NO_DATA.items()}
 
 for _name, _n in (("quality", QLEN), ("shockable", SHOCK_LEN), ("shockable stride", SHOCK_STRIDE),
                   ("rate", RATE_LEN), ("beat", BEAT_LEN), ("beat stride", BEAT_STRIDE),
@@ -347,6 +400,16 @@ class AppReference:
         self._x = _Grow(np.float64)                 # the filtered signal, final samples only
         self._lead = _Grow(np.int8)                 # per raw sample: 1 off, 0 on, -1 not reported
         self._n_raw = 0
+        self._raw = _Grow(np.float64)                # the raw signal on the timeline, NaN where missing
+        self._now = 0                                # the app's time (samples): what it knows reaches here
+        self._stopped = False                        # the samples stopped (a gap) and have not come back
+        self._pending_new = False                    # the samples that come back start a new measurement
+        self.measurements = [0]                      # each measurement's first sample
+        self.gaps: list = []                         # [first, end, cause] of each run of missing samples
+        self.patch_ons: list = []                    # the patch-on of each measurement before this one
+        self.no_data_windows = 0
+        self._seg0 = 0                               # where the patch-on search reads from
+        self._fn_start = 0                           # the SVT tracker's first sample
         self._next_tick = TICK
         self._finished = False
         self._p5: list = []                          # P(usable) of each 5 s block
@@ -382,19 +445,102 @@ class AppReference:
         raw = np.asarray(raw, np.float64).ravel()
         if raw.size == 0:
             return []
+        if not np.isfinite(raw).all():
+            raise ValueError("a sample that is not a number: give missing samples to missing(), never as NaN")
+        if self._stopped:
+            self._resume()
         self._lead.append(_flags(lead_off, raw.size))
+        self._raw.append(raw)
         self._n_raw += raw.size
+        self._now = self._n_raw
         self._x.append(self._filter.push(raw))
         return self._run_ticks()
+
+    def stop(self, now: int | None = None) -> list[AppAlert]:
+        """The samples stopped (the app knows it now, `now` in samples): the filter's last samples are made final
+        and every window that holds only samples that came is decided. Nothing if they had stopped already."""
+        if self._finished:
+            raise RuntimeError("this wear is over (finish was called)")
+        self._now = max(self._now, self._n_raw if now is None else int(now))
+        if self._stopped:
+            return []
+        self._stopped = True
+        self._x.append(self._filter.flush())
+        out = self._run_ticks()
+        n = self._x.n
+        events = self._tracker.push(self._x.a[self._fn_pushed:n]) + self._tracker.finish()
+        self._fn_pushed = n
+        out += self._fast_narrow_events(events, self._now / FS)
+        self._take_recordings(self._now / FS)
+        return out
+
+    def missing(self, n: int, cause: str = "bluetooth", now: int | None = None) -> list[AppAlert]:
+        """n samples that did not come, and why (NO_DATA): they take their place on the timeline and are never
+        filled. `now`: the app's time when it counts them (samples); the windows they end are decided then."""
+        if cause not in NO_DATA:
+            raise ValueError(f"cause {cause!r}: one of {', '.join(NO_DATA)}")
+        n = int(n)
+        out = self.stop(now)
+        if n <= 0:
+            return out
+        first = self._n_raw
+        self._lead.append(np.full(n, NO_DATA[cause], np.int8))
+        self._raw.append(np.full(n, np.nan))
+        self._x.append(np.full(n, np.nan))
+        self._n_raw += n
+        self._now = max(self._now, self._n_raw)
+        if self.gaps and self.gaps[-1][1] == first and self.gaps[-1][2] == cause:
+            self.gaps[-1][1] = self._n_raw
+        else:
+            self.gaps.append([first, self._n_raw, cause])
+        return out + self._run_ticks()
+
+    def new_measurement(self) -> None:
+        """The samples that come next start a new measurement (module docstring)."""
+        self._pending_new = True
+
+    def mark_lead_off(self, n: int) -> None:
+        """The last n samples that came were taken with a lead coming off (the patch confirms a lead off 1 s
+        after it sees it). No window may have read them yet."""
+        hi = self._n_raw
+        lo = max(0, hi - int(n))
+        if lo < self._next_tick - TICK:
+            raise ValueError("those samples were read already: mark them before 4 s have passed")
+        f = self._lead.a[lo:hi]
+        f[f < 2] = 1
+
+    def _resume(self) -> None:
+        """The samples come back after a gap (module docstring): the filter, the SVT tracker and the comparator's
+        beats start again; with a new measurement, the patch-on too."""
+        start, new = self._n_raw, self._pending_new
+        self._filter = StreamFilter()
+        old = self._tracker
+        if not new and old.updater is not None:
+            kw = {"updater_state": old.updater.to_dict()}
+        else:
+            kw = {"template": None if new else old.template}
+        self._tracker = FastNarrowTracker(FS, C.RULES_STRIDE_SEC, **kw)
+        self._fn_start = self._fn_pushed = -(-start // TICK) * TICK
+        self._stream, self._last_peak, self._first_rate, self._cmp = [], None, True, {}
+        if new:
+            self.patch_ons.append(dict(self.patch_on))
+            self.measurements.append(start)
+            self.patch_on = {"found": False, "searches": 0, "measurement": len(self.measurements) - 1}
+            self._searching, self._tile, self._seg0 = True, 0, start
+            self.p_wave = self.tpl_wide = None
+        elif self._searching:
+            self._tile, self._seg0 = 0, start
+        self._stopped = self._pending_new = False
 
     def finish(self) -> list[AppAlert]:
         """The end of the wear: the filter's last samples, the tracker's last events, the waiting windows."""
         if self._finished:
             return []
-        self._x.append(self._filter.flush())
+        if not self._stopped:
+            self._x.append(self._filter.flush())
         out = self._run_ticks()
         self._finished = True
-        at = self._n_raw / FS
+        at = max(self._now, self._n_raw) / FS
         n = self._x.n
         events = self._tracker.push(self._x.a[self._fn_pushed:n]) + self._tracker.finish()
         self._fn_pushed = n
@@ -408,6 +554,10 @@ class AppReference:
         r = self.dl.report()
         r["reference"] = {"backend": self.models.backend, "patch_on": dict(self.patch_on),
                           "windows": dict(self.counts), "seconds": self._n_raw / FS}
+        if self.gaps or len(self.measurements) > 1:               # only a wear with a gap: old answers unchanged
+            r["reference"].update(
+                gaps=[[a / FS, b / FS, c] for a, b, c in self.gaps], measurements=[m / FS for m in self.measurements],
+                patch_ons=[dict(p) for p in self.patch_ons], no_data_windows=self.no_data_windows)
         return r
 
     # ------------------------------------------------------------------ ticks
@@ -421,8 +571,10 @@ class AppReference:
     def _at(self, end: int) -> float:
         """When the raw signal let sample end - 1 be final: its block's end plus the look-ahead, or the end of the
         wear for the filter's last blocks."""
+        if self._lead.a[end - 1] >= 2:                 # a missing sample is known when it is counted
+            return self._now / FS
         block_end = ((end - 1) // BLOCK + 1) * BLOCK
-        return min(block_end + LOOKAHEAD, self._n_raw) / FS
+        return min(block_end + LOOKAHEAD, self._now) / FS
 
     def _tick(self, E: int) -> list[AppAlert]:
         T, at = E / FS, self._at(E)
@@ -431,14 +583,16 @@ class AppReference:
         if E >= BEAT_LEN and (E - BEAT_LEN) % BEAT_STRIDE == 0:
             out += self._beat_window(E - BEAT_LEN, E, T, at)
         pw = self.p_wave if self.use_p_wave else None
-        rep = R.analyse(self._x.a[E - RATE_LEN:E], FS, p_wave=pw) if E >= RATE_LEN else None
+        rate_gap = self._no_data(E - RATE_LEN, E) if E >= RATE_LEN else None
+        rep = R.analyse(self._x.a[E - RATE_LEN:E], FS, p_wave=pw) if E >= RATE_LEN and rate_gap is None else None
         if E >= SHOCK_LEN and (E - SHOCK_LEN) % SHOCK_STRIDE == 0:
             out += self._shockable(E, T, at, rep)
-        if rep is not None:
-            out += self._rate(E, T, at, rep)
-        events = self._tracker.push(self._x.a[self._fn_pushed:E])
-        self._fn_pushed = E
-        out += self._fast_narrow_events(events, at)
+        if E >= RATE_LEN:
+            out += self._rate(E, T, at, rep) if rate_gap is None else self._rate_no_data(E, T, at, rate_gap)
+        if not self._stopped and E > self._fn_pushed:
+            events = self._tracker.push(self._x.a[self._fn_pushed:E])
+            self._fn_pushed = E
+            out += self._fast_narrow_events(events, at)
         if E >= RHYTHM_LEN and (E - RHYTHM_LEN) % RHYTHM_STRIDE == 0:
             out += self._rhythm(E, T, at)
         self._take_recordings(at)
@@ -451,38 +605,56 @@ class AppReference:
         if k <= len(self._p5):
             return
         starts = np.arange(len(self._p5), k, dtype=np.int64) * QLEN
-        frames = np.stack([pp.normalize(self._x.a[s:s + QLEN]) for s in starts]).astype(np.float32)
-        p = np.asarray(self.models.gate(frames, starts), np.float64).reshape(-1)
+        whole = np.array([self._no_data(s, s + QLEN) is None for s in starts])
+        p = np.full(starts.size, np.nan)                    # a block with a sample missing is not run
+        if whole.any():
+            frames = np.stack([pp.normalize(self._x.a[s:s + QLEN]) for s in starts[whole]]).astype(np.float32)
+            p[whole] = np.asarray(self.models.gate(frames, starts[whole]), np.float64).reshape(-1)
         self._p5.extend(float(v) for v in p)
-        self.counts["gate"] += len(starts)
+        self.counts["gate"] += int(whole.sum())
         if self.trace is not None:
             self.trace += [{"stage": "gate", "start": int(s), "p": float(v)} for s, v in zip(starts, p)]
 
     def _usable(self, start: int, end: int, line: float) -> bool:
         seg = self._p5[start // QLEN:end // QLEN]
-        return bool(seg) and float(np.mean(seg)) >= line
+        return bool(seg) and bool(np.isfinite(seg).all()) and float(np.mean(seg)) >= line
 
     def _lead_off(self, start: int, end: int):
+        """The lead status of the samples that came in [start, end): True, False, or None (not reported)."""
         f = self._lead.a[start:end]
+        f = f[f < 2]
         if (f == 1).any():
             return True
         return False if f.size and (f == 0).all() else None
+
+    def _no_data(self, start: int, end: int) -> str | None:
+        """None when every sample of [start, end) came; else why some did not: the patch first (with a lead off
+        among the samples that came too), then the link, then intended."""
+        f = self._lead.a[max(0, start):end]
+        if not (f >= 2).any():
+            return None
+        if (f == NO_DATA["patch"]).any() or (f == 1).any():
+            return "patch"
+        return "bluetooth" if (f == NO_DATA["bluetooth"]).any() else "intended"
 
     # ------------------------------------------------------------------ patch-on
     def _patch_on(self, E: int, T: float, at: float) -> list[AppAlert]:
         """At the end of each detect_all window, the patch-on search on the signal so far (module docstring)."""
         if not self._searching:
             return []
-        L = min(TILE_LEN + self._tile * TILE_STEP, SEARCH_END)
-        if L > E:
+        span = min(TILE_LEN + self._tile * TILE_STEP, SEARCH_END)
+        L = self._seg0 + span
+        if L > E or self._no_data(self._seg0, L) is not None:   # a gap: the search starts again after it
             return []
         self._tile += 1
-        final = L >= SEARCH_END
-        blocked = [] if final else [(L / FS - EDGE_SEC, np.inf)]
-        x = self._x.a[:L]
+        final = span >= SEARCH_END
+        blocked = [] if final else [(span / FS - EDGE_SEC, np.inf)]
+        x = self._x.a[self._seg0:L]                     # from the measurement's start, or the last gap's end
         tpl, wide = TP.templates_from_signal(x, FS, blocked, None)
         self.patch_on["searches"] += 1
         self.patch_on["searched_to"] = L / FS
+        if self._seg0:
+            self.patch_on["searched_from"] = self._seg0 / FS
         if tpl is None or wide is None:
             if final:
                 self._searching = False
@@ -493,7 +665,8 @@ class AppReference:
         qrs = TP.patient_qrs_mv(self.tpl_wide, FS)
         p_wide = float(np.asarray(self.models.wide(WB.prep(self.tpl_wide))).reshape(-1)[0])
         is_wide = p_wide > self.models.wide_threshold
-        self.patch_on.update(found=True, t=T, stretch=(float(tpl.start), float(tpl.end)), qrs_mv=qrs,
+        off = self._seg0 / FS
+        self.patch_on.update(found=True, t=T, stretch=(float(tpl.start) + off, float(tpl.end) + off), qrs_mv=qrs,
                              p_wide=p_wide, wide=bool(is_wide), p_wave=self.p_wave is not None)
         if self.trace is not None:
             self.trace.append({"stage": "patch_on", **{k: _plain(v) for k, v in self.patch_on.items()}})
@@ -506,6 +679,9 @@ class AppReference:
         from ..models.beat_segmenter import clean_mask
         from ..train.train_beat import mask_to_events
 
+        gap = self._no_data(s, E)
+        if gap is not None:
+            return self._beat_window_no_data(s, E, T, at, gap)
         usable = self._usable(s, E, C.GATE_MIN_P["morphology"])
         self.counts["beat"] += 1
         centres, beats = np.zeros(0, np.int64), []
@@ -526,9 +702,23 @@ class AppReference:
         out += self._call("on_beat_check", T, at, self._track.add_window(self._x.a[:E], s, usable, centres))
         return out
 
+    def _beat_window_no_data(self, s: int, E: int, T: float, at: float, gap: str) -> list[AppAlert]:
+        """A beat window with a sample missing: no model, held as the leads off (module docstring)."""
+        self.no_data_windows += 1
+        if self.trace is not None:
+            self.trace.append({"stage": "beat", "t": T, "usable": False, "beats": [], "no_data": gap})
+        out = self._call("on_beats", T, at, T, [], usable=False)
+        if self.tpl_wide is not None:
+            if self.trace is not None:
+                self.trace.append({"stage": "comparator", "t": T, "beats": [], "no_data": gap})
+            out += self._call("on_template_beats", T, at, T, [], usable=False, lead_off=self._lead_off(s, E))
+        out += self._call("on_beat_check", T, at, self._track.add_window(self._x.a[:E], s, False, []))
+        return out
+
     def _comparator(self, s: int, E: int, T: float) -> list:
         """(time, unlike, plausible) for the detector's beats in [s, E) whose cut fits in the signal so far."""
-        beats = [b for b in self._stream if s <= b < E and b - CUT_BEFORE >= 0 and b + CUT_AFTER <= E]
+        beats = [b for b in self._stream if s <= b < E and b - CUT_BEFORE >= 0 and b + CUT_AFTER <= E
+                 and self._no_data(b - CUT_BEFORE, b + CUT_AFTER) is None]
         new = [b for b in beats if b not in self._cmp]
         if new:
             cuts = np.stack([self._x.a[b - CUT_BEFORE:b + CUT_AFTER] for b in new])
@@ -547,6 +737,15 @@ class AppReference:
     # ------------------------------------------------------------------ ShockableNet, rate, SVT, RhythmNet
     def _shockable(self, E: int, T: float, at: float, rep) -> list[AppAlert]:
         s = E - SHOCK_LEN
+        gap = self._no_data(s, E)
+        if gap is not None:                             # no model: the patch notice counts it (module docstring)
+            self.no_data_windows += 1
+            lead = self._lead_off(s, E)
+            if self.trace is not None:
+                self.trace.append({"stage": "shockable", "t": T, "p": None, "p_vt": None, "usable": False,
+                                   "lead_off": lead, "no_data": gap})
+            return self._call("on_shockable", T, at, T, float("nan"), rep, usable=False, lead_off=lead, beats=None,
+                              p_vt=None, no_data=gap)
         z = pp.normalize(self._x.a[s:E])
         p = float(np.asarray(self.models.shockable(z.astype(np.float32)[None], np.array([s], np.int64)))
                   .reshape(-1)[0])
@@ -580,16 +779,28 @@ class AppReference:
                                "p_wave": self.p_wave is not None})
         return self._call("on_rate", T, at, T, rep, usable=usable, lead_off=lead, complete=True)
 
+    def _rate_no_data(self, E: int, T: float, at: float, gap: str) -> list[AppAlert]:
+        """A rate window with a sample missing: the rate engine does not run; complete=False."""
+        lead = self._lead_off(E - RATE_LEN, E)
+        self._rate_win[E] = (False, lead)
+        self.no_data_windows += 1
+        if self.trace is not None:
+            self.trace.append({"stage": "rate", "t": T, "usable": False, "lead_off": lead, "findings": [],
+                               "beats": 0, "p_wave": self.p_wave is not None, "no_data": gap})
+        return self._call("on_rate", T, at, T, None, usable=False, lead_off=lead, complete=False)
+
     def _fast_narrow_events(self, events, at: float) -> list[AppAlert]:
         """The tracker's events to on_fast_narrow, each with its decision window's gate verdict and lead status.
         A "template" event is the tracker's own patch-on template, which the app stores and the decision layer
         does not read: it is kept here (patch_on["tracker_template"]), not passed on."""
         out = []
+        off = self._fn_start / FS
+        events = [e if not off else dataclasses.replace(e, t=float(e.t) + off) for e in events]
         for e in events:
             self.counts["fast_narrow_events"] += 1
             if e.kind == "template":
                 tpl = e.info.get("template")
-                self.patch_on["tracker_template"] = (float(tpl.start), float(tpl.end), float(e.t))
+                self.patch_on["tracker_template"] = (float(tpl.start) + off, float(tpl.end) + off, float(e.t))
                 continue
             usable, lead = self._rate_win[int(round(float(e.t) * FS))]
             if self.trace is not None:
@@ -600,6 +811,14 @@ class AppReference:
 
     def _rhythm(self, E: int, T: float, at: float) -> list[AppAlert]:
         s = E - RHYTHM_LEN
+        gap = self._no_data(s, E)
+        if gap is not None:                             # no model: as the leads off
+            self.no_data_windows += 1
+            lead = self._lead_off(s, E)
+            if self.trace is not None:
+                self.trace.append({"stage": "rhythm", "t": T, "p": [None] * 3, "usable": False, "lead_off": lead,
+                                   "no_data": gap})
+            return self._call("on_rhythm", T, at, T, (float("nan"),) * 3, usable=False, lead_off=lead)
         z = pp.normalize(self._x.a[s:E]).astype(np.float32)
         probs = tuple(float(v) for v in np.asarray(self.models.rhythm(z[None], np.array([s], np.int64)))[0])
         self.counts["rhythm"] += 1
@@ -660,6 +879,80 @@ def run(raw, models: Models, lead_off=None, chunk: int = FS, decision: DecisionC
     ref = AppReference(models, decision, trace, use_p_wave)
     for i in range(0, raw.size, max(1, int(chunk))):
         ref.push(raw[i:i + chunk], None if flags is None else flags[i:i + chunk] == 1)
+    ref.finish()
+    return ref
+
+
+class PhoneRun:
+    """The app's side of the Bluetooth, driving one AppReference: the patch's events in, on the phone's clock
+    (module docstring, Gaps and new measurements). feed(t, kind, value), kind one of:
+
+        "packet"        the 18 bytes of one notification
+        "status"        the patch's status byte (every 2 s, also with no ECG)
+        "lead"          the LEAD characteristic's byte
+        "connected", "disconnected"     the link (value None)
+        "clock"         the app's own timer (value None): while no packet comes, it counts the missing samples
+
+    t: the phone's clock in seconds; with no gap it is the sample time of the packet's last sample + 1."""
+
+    def __init__(self, ref: "AppReference"):
+        self.ref = ref
+        self.stream = BLE.PacketStream()
+        self.n_last = 0                 # the timeline's length when the last packet came
+        self.t_last = None              # and the phone's time then
+        self.counted = 0                # missing samples the clock has added for the gap so far
+
+    def feed(self, t: float, kind: str, value=None) -> list[AppAlert]:
+        t = float(t)
+        if kind in ("packet", "status", "lead"):
+            items = getattr(self.stream, kind)(value, t)
+        elif kind == "connected":
+            items = self.stream.connected(t)
+        elif kind == "disconnected":
+            items = self.stream.disconnected(t)
+        elif kind == "clock":
+            items = []
+        else:
+            raise ValueError(f"event {kind!r}")
+        out = []
+        for it in items:
+            if it[0] == "samples":
+                out += self.ref.push(it[1], it[2])
+                self.n_last, self.t_last, self.counted = self.ref._n_raw, t, 0
+            elif it[0] == "missing":
+                out += self.ref.missing(it[1] - self.counted, it[2], self._now(t))
+                self.counted = 0
+            elif it[0] == "new_measurement":
+                self.ref.new_measurement()
+            elif it[0] == "lead_off_back":
+                self.ref.mark_lead_off(it[1])
+            elif it[0] == "stopped":
+                out += self.ref.stop(self._now(t))
+        return out + self._clock(t)
+
+    def _now(self, t: float) -> int:
+        return self.n_last if self.t_last is None else self.n_last + int(round((t - self.t_last) * FS))
+
+    def _clock(self, t: float) -> list[AppAlert]:
+        """Missing samples, whole packets, up to CLOCK_MARGIN_S + one packet behind the clock: never more than the
+        sequence will say for the same measurement."""
+        if self.t_last is None:
+            return []
+        due = int((t - self.t_last - BLE.CLOCK_MARGIN_S - BLE.PERIOD_S) / BLE.PERIOD_S) * BLE.SAMPLES
+        n = due - self.counted
+        if n <= 0:
+            return []
+        self.counted += n
+        return self.ref.missing(n, self.stream._stopped or "bluetooth", self._now(t))
+
+
+def run_events(events, models: Models, decision: DecisionConfig | None = None, trace: bool = False,
+               use_p_wave: bool = True) -> AppReference:
+    """The patch's Bluetooth events [(t, kind, value)] through PhoneRun, then finish."""
+    ref = AppReference(models, decision, trace, use_p_wave)
+    app = PhoneRun(ref)
+    for t, kind, value in events:
+        app.feed(t, kind, value)
     ref.finish()
     return ref
 

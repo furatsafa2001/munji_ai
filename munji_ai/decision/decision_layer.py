@@ -134,6 +134,19 @@ Rate rules (rate engine)
     missing samples (complete=False); those windows are counted for the
     technical notices.
 
+    No data (16 December 2026, the team's rule for the patch's Bluetooth,
+    inference/ble_packets.PacketStream): a window with samples missing is
+    passed to on_shockable with no_data, the cause the app knows: "patch" (a
+    lead off, or the patch not streaming), "bluetooth" (the link) or
+    "intended" (charging, or switched off by the user). It counts towards the
+    detached-patch rule (cfg.lead_off_rule, 4 of the last 6 windows) as a
+    window with a lead off does, except "intended", which the app shows and
+    no notice follows. The check_patch notice says what to do by cause
+    (CHECK_PATCH_DETAIL) and carries it as evidence "cause". Its other
+    windows (rate, RhythmNet, the beat model, the comparator, the SVT
+    tracker) come as complete=False or usable=False, so a gap is held as a
+    lead off is: nothing cardiac counted, no new rule for episodes.
+
 Rate check by the beat model (config.BEAT_CHECK; rules/beat_check.py)
     Most false rate alerts come from beats the rate engine's detector missed.
     Before a brady finding is sent, the beat model's beats in the same 40 s
@@ -640,16 +653,23 @@ class DecisionLayer:
     # ---------------------------------------------------------------- inputs
     def on_shockable(self, t: float, p_shockable: float, rate=None,
                      usable: bool = True, lead_off: bool | None = None,
-                     beats=None, p_vt: float | None = None) -> list[Alert]:
+                     beats=None, p_vt: float | None = None,
+                     no_data: str | None = None) -> list[Alert]:
         """One ShockableNet window ending at t. beats: the detector's beats in
         this window, [(time_s, unlike, plausible)] as on_template_beats takes
         them, for the own-beat check; None when there is no template. p_vt:
         the namer's P(VT) for it, or None when the namer did not run; read
-        only when the window is positive."""
+        only when the window is positive. no_data: samples of this window are
+        missing, and why ("patch", "bluetooth" or "intended"; the module
+        docstring, No data); the model did not run, so p_shockable is not
+        read."""
+        if no_data is not None and no_data not in CHECK_PATCH_DETAIL and no_data != "intended":
+            raise ValueError(f"no_data {no_data!r}: one of patch, bluetooth, intended")
         out = []
-        if self._lead.step(lead_off is True):
-            out.append(Alert(t, "check_patch", "info", "device",
-                             "the patch seems detached; press it back on"))
+        cause = no_data if no_data in CHECK_PATCH_DETAIL else "patch"
+        if self._lead.step(lead_off is True or no_data in CHECK_PATCH_DETAIL):
+            out.append(Alert(t, "check_patch", "info", "device", CHECK_PATCH_DETAIL[cause],
+                             {"cause": cause}))
         if beats is None:
             self._own_since = None                            # a window without beats: start again
         else:
@@ -661,7 +681,8 @@ class DecisionLayer:
                     self._own_last = bt
         while self._own and self._own[0][0] < t - 2 * self._own_span():
             self._own.popleft()
-        silenced = lead_off is True or (self.cfg.gate_shockable_on_quality and not usable)
+        silenced = (lead_off is True or no_data is not None
+                    or (self.cfg.gate_shockable_on_quality and not usable))
         positive = (not silenced) and p_shockable >= self.cfg.shock_threshold
         self._shock_recent.append(positive)
         self._shock_pvt.append(_probability(p_vt) if positive else None)
@@ -1482,6 +1503,10 @@ def _probability(p) -> float:
 
 
 # what each name of a ShockableNet alert tells the person
+CHECK_PATCH_DETAIL = {
+    "patch": "the patch seems detached; press it back on",
+    "bluetooth": "the phone lost the patch; bring the phone closer",
+}
 VFVT_DETAIL = {
     "VF/VT": "life-threatening ventricular rhythm: ventricular fibrillation or tachycardia",
     "VF": "life-threatening ventricular rhythm: ventricular fibrillation",

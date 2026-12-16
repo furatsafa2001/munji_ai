@@ -80,6 +80,38 @@ def main() -> int:
         out += dl2.on_shockable(i * 2.5, 0.9, chaotic(), usable=False)
     check("4 positive windows marked unusable still raise VF/VT", kinds(out) == ["VF/VT"])
 
+    print("\nNo data (16 December 2026; expected written before the first run: missing-sample windows count")
+    print("for check_patch as a lead off does, its message by cause; intended counts not; no VF/VT from them)\n")
+    for cause, detail in (("bluetooth", "bring the phone closer"), ("patch", "press it back on")):
+        dl = DecisionLayer()
+        out = []
+        for i in range(8):
+            out += dl.on_shockable(i * 2.5, 0.9, None, usable=False, lead_off=None, no_data=cause)
+        check(f"8 windows with no data ({cause}): one check_patch, cause {cause}, no VF/VT",
+              kinds(out) == ["check_patch"] and out[0].evidence.get("cause") == cause and detail in out[0].detail,
+              str([(a.kind, a.evidence) for a in out]))
+    dl = DecisionLayer()
+    out = []
+    for i in range(8):
+        out += dl.on_shockable(i * 2.5, float("nan"), None, usable=False, lead_off=None, no_data="intended")
+    check("8 windows with no data (intended: charging, switched off): nothing", out == [], str(kinds(out)))
+    dl = DecisionLayer()
+    out = []
+    for i in range(3):
+        out += dl.on_shockable(i * 2.5, 0.1, chaotic(), lead_off=True)
+    out += dl.on_shockable(7.5, float("nan"), None, usable=False, lead_off=None, no_data="bluetooth")
+    check("3 windows lead off then 1 with no link: one check_patch (4 of 6), the newest cause",
+          kinds(out) == ["check_patch"] and out[0].evidence.get("cause") == "bluetooth", str(kinds(out)))
+    dl = DecisionLayer()
+    a = run_shock(dl, [0.9] * 8, chaotic(), lead_off=True)
+    check("a lead off with data: check_patch, cause patch", kinds(a) == ["check_patch"]
+          and a[0].evidence == {"cause": "patch"}, str([x.evidence for x in a]))
+    try:
+        DecisionLayer().on_shockable(0.0, 0.1, None, no_data="wifi")
+        check("an unknown cause refused", False)
+    except ValueError:
+        check("an unknown cause refused", True)
+
     print("\nAF\n")
     dl = DecisionLayer()
     out = []
