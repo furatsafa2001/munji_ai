@@ -56,6 +56,14 @@ Result (16 December 2026, read from exports/app_reference_golden_v2.json at f1bb
       seen on V, the lead we read; it ends before 300 s. So v131l is the lead, and the definition too: a run of
       about 3 s that ends by itself is our NSVT, report only. Neither case is a missed alert of ours: t106s by
       design, v131l a run our lead hardly shows and short enough to be report only.
+  t106s's AF/AFL alert at 75 s (16 December 2026, evening; read by eye, no doctor). From the golden file: RhythmNet's
+      P(AF) 0.95 to 0.99 in every window from 30 to 120 s; the beat model's beats at a mean of 138 to 141 per minute,
+      their intervals varying (coefficient of variation 15 to 17%, RMSSD 90 to 100 ms, in each 80 s of the record);
+      no patch-on template found in 7 searches. The strip (cinc_strip.py, 55 to 75 s): on lead II, the lead we read,
+      narrow beats at irregular intervals and no clear P wave before each; the pleth's pulses vary in height. That
+      fits atrial fibrillation with a fast ventricular rate, so the alert is likely right; the Challenge's extreme
+      tachycardia (a rate over 140) is true too, and the two do not exclude each other. The client's physician to
+      confirm.
 """
 
 from __future__ import annotations
