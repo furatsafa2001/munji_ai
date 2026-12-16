@@ -63,6 +63,9 @@ How a port is checked (--check), the tolerances of exports/beat_path_raw_golden.
 above; the others are "not checked", there or missing, and the result opens with "PARTIAL: n of 14 stages checked"
 and names them. It passes when the stages named give the reference's answers; that is not the port matching. Without
 --stages every stage is compared and a missing one DIFFERS: the port matches only so.
+For version 2 (16 December 2026, export/app_golden_v2.py): every field of an alert row past `at` (its route and
+cause) is compared exactly, a window row's "no_data" too, and check() takes the comparison (cmp). Version 1's rows
+have neither, so its answers are compared as before.
 
 Expected answer (written 15 December 2026, before any run; ours):
   E1. the 13 synthetic cases, from their packets, send the alerts experiments/app_reference_synthetic.py's run of
@@ -452,6 +455,11 @@ def _secs(v) -> str:
     return _shown(v) if math.isnan(x) else f"{x:.3f}"
 
 
+def _alert_shown(a) -> str:
+    """An alert row as a checker line shows it: its kind and t, and any field past `at` (version 2's route)."""
+    return f"{a[1]} at {_secs(a[0])} s" + (f" {list(a[5:])}" if len(a) > 5 else "")
+
+
 def _samples_off(stage: str, e, g, tol: float) -> str | None:
     """The decoded signal or the filter (every FILTER_EVERY-th sample, mV): the line saying how g is off, or None."""
     a, b = _seq(e), _seq(g)
@@ -520,7 +528,7 @@ def compare(exp: dict, got: dict, stages=STAGES) -> dict:
                 break
     for stage in [s for s in ("beat", "rate", "shockable", "rhythm") if s in want]:
         for re_, rg in zip(exp[stage], got[stage]):
-            for k in [k for k in ("usable", "lead_off", "findings", "beats")
+            for k in [k for k in ("usable", "lead_off", "findings", "beats", "no_data")
                       if k in re_ and not _close(re_[k], rg.get(k), 0.0)]:
                 if k == "usable" and (_near(re_.get("mean"), LINES[stage]) or _near(rg.get("mean"), LINES[stage])):
                     exempt["near the line"] += 1
@@ -540,10 +548,11 @@ def compare(exp: dict, got: dict, stages=STAGES) -> dict:
         k, j = unknown[0]
         values.append(f"alerts: alert {k}'s {'t' if j == 0 else 'at'} is {_shown(ga[k][j])}, expected "
                       f"{_shown(ea[k][j])}")
-    elif len(ea) != len(ga) or any(a[1:4] != b[1:4] or _off(a[0], b[0], TOL["time_s"])
-                                   or _off(a[4], b[4], TOL["time_s"]) for a, b in zip(ea, ga)):
-        decisions.append("alerts: " + "; ".join(f"{a[1]} at {_secs(a[0])} s" for a in ga[:6])
-                         + f" (expected: {'; '.join(f'{a[1]} at {_secs(a[0])} s' for a in ea[:6]) or 'none'})")
+    elif len(ea) != len(ga) or any(list(a[1:4]) + list(a[5:]) != list(b[1:4]) + list(b[5:])
+                                   or _off(a[0], b[0], TOL["time_s"]) or _off(a[4], b[4], TOL["time_s"])
+                                   for a, b in zip(ea, ga)):
+        decisions.append("alerts: " + "; ".join(_alert_shown(a) for a in ga[:6])
+                         + f" (expected: {'; '.join(_alert_shown(a) for a in ea[:6]) or 'none'})")
     if values:
         verdict = "DIFFERS"
     elif decisions:
@@ -567,10 +576,11 @@ def _comparator_close(e, g) -> bool:
     return all(b[0] == c[0] and not _off(b[1], c[1], TOL["p"]) for b, c in zip(e, g))
 
 
-def check(golden: dict, port: dict, stages=None) -> tuple:
+def check(golden: dict, port: dict, stages=None, cmp=None) -> tuple:
     """(lines, every case same or same within the tolerances). stages: the stages compared, every one by default
     (--stages); a name not among STAGES, or none, is refused (ValueError). With fewer than all, the first line says
-    PARTIAL and which stages were not checked."""
+    PARTIAL and which stages were not checked. cmp: the comparison (compare by default; app_golden_v2 adds to it)."""
+    cmp = compare if cmp is None else cmp
     if stages is not None:
         unknown = sorted(set(stages) - set(STAGES))
         if unknown or not stages:
@@ -588,7 +598,7 @@ def check(golden: dict, port: dict, stages=None) -> tuple:
             lines.append(f"{case['name']}: not in the port's file")
             ok = False
             continue
-        r = compare(case["expected"], got, chosen)
+        r = cmp(case["expected"], got, chosen)
         ok = ok and r["verdict"] in VERDICTS[:2]
         ex = ", ".join(f"{k} {n}" for k, n in r["exempt"].items() if n)
         lines.append(f"{case['name']}: {r['verdict']}" + (f" (exempt: {ex})" if ex else ""))
