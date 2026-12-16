@@ -36,13 +36,11 @@ caregiver's app. Each carries the route as evidence, `caregiver`, and
 | Urgent (warning) | pause, sustained bradycardia (below 40), sustained tachycardia (180 or more), AF/AFL, SVT (`fast_narrow`) | `ask_patient_first` | the patient is asked first and has 30 s to answer (`SYMPTOM_REPLY_WAIT_SEC`). Fine: a light notification to the caregiver (the readings are not as usual, the patient says they are fine, please check on them). Symptoms or no answer: an SMS and an alert notification to the caregivers |
 | Report | the rate tiers, ectopy, QRS width | none | the doctor's report only |
 
-No automated call (the team's decision, 16 December 2026): the caregivers
-get an SMS and the app's notification. A very urgent alert has to be heard
-on a phone set to silent. On iOS that is a Critical Alert
-(`com.apple.developer.usernotifications.critical-alerts`): Apple grants it on
-request, to apps for health, safety and emergencies, and the user then
-allows it in the app. On Android it is set with the app's notifications.
-Until that is in place, a very urgent alert on a silent phone can go unheard.
+No automated call and no Critical Alert (the team's decisions, 16 December
+2026): every alert reaches the phones as an ordinary push notification, and
+the very urgent and urgent ones also as an SMS to the caregivers. The patient
+and the caregivers are told to keep Do Not Disturb off, because a phone on
+silent or Do Not Disturb may not sound for the notification or the SMS.
 
 Once the caregivers are alerted, each is asked after 1 minute whether they called
 the ambulance (`CAREGIVER_CHECK_AFTER_SEC`): no or no answer, an SMS asks them

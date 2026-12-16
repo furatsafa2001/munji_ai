@@ -613,10 +613,10 @@ NOTIFY_TACHY_URGENT_BPM = 180      # at or above, held NOTIFY_SUSTAIN_SEC
 #          caregiver (the readings are not as usual, the patient says they are
 #          fine, please check on them). Symptoms or no answer: an SMS and an
 #          alert notification to the caregivers.
-# No automated call (the team's decision, 16 Dec 2026). A very urgent alert
-# has to sound on a phone set to silent: on iOS a Critical Alert, which Apple
-# grants on request and the user then allows; on Android, the app's
-# notifications (docs/alerts.md).
+# No automated call and no Critical Alert (the team's decisions, 16 Dec 2026):
+# every alert is an ordinary push notification, and the SMS above carries the
+# very urgent and urgent ones; the patient and the caregivers are told to keep
+# Do Not Disturb off (docs/alerts.md).
 # Then, on either route once the caregivers are alerted, each is asked after
 # CAREGIVER_CHECK_AFTER_SEC whether they called the ambulance: no or no answer,
 # an SMS asks them to call 997; yes or on the way, the instructions, and asked
