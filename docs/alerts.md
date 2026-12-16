@@ -54,9 +54,14 @@ kind not in the urgent list goes `now`.
 
 Device notices have no route. `poor_signal` and `small_signal` name the
 patient as their `audience`, `small_signal_persistent` the caregiver.
-`check_patch` names none yet: whether the caregiver is told when monitoring
-stops is a question for the client. It says what to do by its cause
-(evidence `cause`; `CHECK_PATCH_DETAIL` in `decision_layer.py`):
+`check_patch` names both, `patient_and_caregiver` (`CHECK_PATCH_AUDIENCE`):
+the same ordinary app notification reaches the patient and the caregiver at
+once, with no SMS and no sound through silent mode (the team's decision,
+16 December 2026). Most stops have an everyday cause, such as a shower or the
+phone left in another room, so a louder alert would be too much; a pause
+button for the patient was turned down, so the caregiver is told of every
+stop. It says what to do by its cause (evidence `cause`;
+`CHECK_PATCH_DETAIL` in `decision_layer.py`):
 
 | `cause` | When | Text |
 |---|---|---|

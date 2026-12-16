@@ -54,6 +54,12 @@ What is expected: every stage of version 1, from AppReference fed by PhoneRun, a
 The decision layer's file holds, per case, every call the reference made (its name, its arguments as plain values:
 DL_FORMAT) and what came back, so a port of the decision layer can be checked with no model and no signal.
 
+Made again (16 December 2026, evening): check_patch now names its audience, "patient_and_caregiver" (the team's
+decision; decision/decision_layer.py, CHECK_PATCH_AUDIENCE). Expected, written before the run: V1 to V7 as below,
+and both files the same as at f1bb995 but for the audience of each check_patch alert (null before), in the first
+file's alerts and in the decision layer's file's returns: synthetic/lead_off, gap/link_down, gap/lead_off,
+gap/lead_off_while_down and gap/restart, one each.
+
 How a port is checked: as version 1 (app_golden.compare and its tolerances), with the gaps and measurements
 compared exactly and every field of an alert but t and `at` compared exactly.
 

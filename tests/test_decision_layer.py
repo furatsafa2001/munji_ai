@@ -104,8 +104,9 @@ def main() -> int:
           kinds(out) == ["check_patch"] and out[0].evidence.get("cause") == "bluetooth", str(kinds(out)))
     dl = DecisionLayer()
     a = run_shock(dl, [0.9] * 8, chaotic(), lead_off=True)
-    check("a lead off with data: check_patch, cause patch", kinds(a) == ["check_patch"]
-          and a[0].evidence == {"cause": "patch"}, str([x.evidence for x in a]))
+    check("a lead off with data: check_patch, cause patch, to the patient and the caregiver (16 Dec, evening)",
+          kinds(a) == ["check_patch"]
+          and a[0].evidence == {"cause": "patch", "audience": "patient_and_caregiver"}, str([x.evidence for x in a]))
     try:
         DecisionLayer().on_shockable(0.0, 0.1, None, no_data="wifi")
         check("an unknown cause refused", False)

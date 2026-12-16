@@ -117,7 +117,11 @@ Rate rules (rate engine)
     escalation within an episode (pause to asystole, sustained to profound
     bradycardia) is a new alert with its own route, so the caregivers are
     alerted the moment it becomes an emergency. Device
-    notices name their own audience instead ("audience").
+    notices name their own audience instead ("audience"): poor_signal and
+    small_signal the patient, small_signal_persistent the caregiver, and
+    check_patch both (CHECK_PATCH_AUDIENCE: the same ordinary app
+    notification to the patient and the caregiver at once, no SMS and no
+    sound through silent mode; the team's decision, 16 December 2026).
 
     The engine holds each finding over its run (beats, 30 s, or the gap), so
     one window is confirmed (config.CONFIRMATION, (1, 1)). Findings are
@@ -143,7 +147,8 @@ Rate rules (rate engine)
     detached-patch rule (cfg.lead_off_rule, 4 of the last 6 windows) as a
     window with a lead off does, except "intended", which the app shows and
     no notice follows. The check_patch notice says what to do by cause
-    (CHECK_PATCH_DETAIL) and carries it as evidence "cause". Its other
+    (CHECK_PATCH_DETAIL), carries it as evidence "cause", and goes to the
+    patient and the caregiver (CHECK_PATCH_AUDIENCE). Its other
     windows (rate, RhythmNet, the beat model, the comparator, the SVT
     tracker) come as complete=False or usable=False, so a gap is held as a
     lead off is: nothing cardiac counted, no new rule for episodes.
@@ -670,7 +675,7 @@ class DecisionLayer:
         cause = no_data if no_data in CHECK_PATCH_DETAIL else "patch"
         if self._lead.step(lead_off is True or no_data in CHECK_PATCH_DETAIL):
             out.append(Alert(t, "check_patch", "info", "device", CHECK_PATCH_DETAIL[cause],
-                             {"cause": cause}))
+                             {"cause": cause, "audience": CHECK_PATCH_AUDIENCE}))
         if beats is None:
             self._own_since = None                            # a window without beats: start again
         else:
@@ -1508,6 +1513,8 @@ CHECK_PATCH_DETAIL = {
     "patch": "the patch seems detached; press it back on",
     "bluetooth": "the phone lost the patch; bring the phone closer",
 }
+# who gets check_patch: the patient and the caregiver, the same app notification at once (the team, 16 Dec 2026)
+CHECK_PATCH_AUDIENCE = "patient_and_caregiver"
 VFVT_DETAIL = {
     "VF/VT": "life-threatening ventricular rhythm: ventricular fibrillation or tachycardia",
     "VF": "life-threatening ventricular rhythm: ventricular fibrillation",

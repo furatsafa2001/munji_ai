@@ -7,6 +7,10 @@ pause, sustained bradycardia, sustained tachycardia, AF/AFL and SVT (fast_narrow
 "ask_patient_first"; asystole, profound bradycardia, VF/VT and WCT carry "now"; an escalation within an episode is
 "now" the moment it comes; device notices carry neither field.
 
+Who gets check_patch, expected (written 16 December 2026, evening, before the run): its evidence "audience" is
+"patient_and_caregiver" for a lead off and for a lost link alike (the team's decision: the same ordinary app
+notification to both at once); the other notices keep theirs; no notice gets a caregiver route.
+
 The resend, expected (written 16 December 2026, before the run): when no caregiver answers, the app sends the alert
 again every CAREGIVER_RESEND_SEC, 300 s (the team's decision); the decision layer is unchanged by it.
 
@@ -150,6 +154,17 @@ def main() -> int:
           [a.kind for a in out] == ["check_patch", "poor_signal", "small_signal", "small_signal_persistent"]
           and all("caregiver" not in a.evidence and "advice" not in a.evidence for a in out),
           str([(a.kind, a.evidence) for a in out]))
+    check("who gets each notice: check_patch the patient and the caregiver, poor_signal and small_signal the "
+          "patient, small_signal_persistent the caregiver",
+          [a.evidence.get("audience") for a in out]
+          == ["patient_and_caregiver", "patient", "patient", "caregiver"], str([a.evidence for a in out]))
+    dl = DecisionLayer()
+    out = []
+    for i in range(6):
+        out += dl.on_shockable(100 + i * 2.5, float("nan"), rate(), usable=False, no_data="bluetooth")
+    check("check_patch for a lost link: the patient and the caregiver, cause bluetooth",
+          [(a.kind, a.evidence.get("audience"), a.evidence.get("cause")) for a in out]
+          == [("check_patch", "patient_and_caregiver", "bluetooth")], str([(a.kind, a.evidence) for a in out]))
 
     print("\nExample strips of ectopic beats, one of each kind a day\n")
     dl = DecisionLayer()
