@@ -1,7 +1,8 @@
 # MUNJI alerts: the client's list and what the app sends
 
 Status (29 November 2026; the profound bradycardia strip and the ectopy
-examples, 13 December 2026; who is told, the client's flow, 16 December 2026):
+examples, 13 December 2026; who is told, the client's flow, gaps in the
+Bluetooth stream, no automated call and the known limits, 16 December 2026):
 every item of the client's list (MUNJI AI
 Abnormalities, CM5) is handled in `munji_ai/decision/decision_layer.py`;
 `tests/test_decision_layer.py` checks each rule and is the case list the Dart
@@ -13,6 +14,16 @@ bradycardia); **warning** is the urgent tier, where the patient is asked first
 (below); **report** goes only to the doctor's report. VF/VT, WCT, asystole, profound bradycardia and SVT
 alerts ask the app to keep the ECG from 30 s before to 30 s after.
 
+When: a decision on the signal up to T is made when the raw signal reaches
+T + 4 s (the app's filter). Bradycardia and sustained tachycardia then wait
+10 to 17.5 s more for the beat model check (`BEAT_CHECK`, `BEAT_CHECK_TACHY`;
+never more than `BEAT_CHECK_MAX_WAIT_SEC`, 20 s, then sent unchecked). A
+pause is not checked (`BEAT_CHECK_PAUSE`, off since 15 December 2026:
+`docs/beat_check_pause.md`), and asystole never waits: it reaches the phone
+about 12 s after the last beat (10 to 12.5 s: the 6 s, at most one 2.5 s
+stride, and the filter's 4 s; `synthetic/asystole`: last beat 119.8 s, sent
+at 131.5 s).
+
 Who is told: the client's flow (the flowchart agreed with the client; in the
 code since 16 December 2026, `config.py`, `ASK_PATIENT_FIRST`). Every cardiac
 alert reaches the patient's phone with a symptom question and is listed in the
@@ -21,17 +32,43 @@ caregiver's app. Each carries the route as evidence, `caregiver`, and
 
 | Tier | Alerts | `caregiver` | What the app does |
 |---|---|---|---|
-| Very urgent (critical) | VF/VT, WCT, asystole, profound bradycardia; an escalation within an episode | `now` | an SMS and a call to the caregivers at once, with the instructions; the patient's alarm and symptom question at the same time |
-| Urgent (warning) | pause, sustained bradycardia (below 40), sustained tachycardia (180 or more), AF/AFL, SVT (`fast_narrow`) | `ask_patient_first` | the patient is asked first and has 30 s to answer (`SYMPTOM_REPLY_WAIT_SEC`). Fine: a light notification to the caregiver (the readings are not as usual, the patient says they are fine, please check on them). Symptoms or no answer: an SMS and a call to the caregivers |
+| Very urgent (critical) | VF/VT, WCT, asystole, profound bradycardia; an escalation within an episode | `now` | an SMS and an alert notification to the caregivers at once, with the instructions; the patient's alarm and symptom question at the same time |
+| Urgent (warning) | pause, sustained bradycardia (below 40), sustained tachycardia (180 or more), AF/AFL, SVT (`fast_narrow`) | `ask_patient_first` | the patient is asked first and has 30 s to answer (`SYMPTOM_REPLY_WAIT_SEC`). Fine: a light notification to the caregiver (the readings are not as usual, the patient says they are fine, please check on them). Symptoms or no answer: an SMS and an alert notification to the caregivers |
 | Report | the rate tiers, ectopy, QRS width | none | the doctor's report only |
 
-Once the caregivers are called, each is asked after 1 minute whether they called
+No automated call (the team's decision, 16 December 2026): the caregivers
+get an SMS and the app's notification. A very urgent alert has to be heard
+on a phone set to silent. On iOS that is a Critical Alert
+(`com.apple.developer.usernotifications.critical-alerts`): Apple grants it on
+request, to apps for health, safety and emergencies, and the user then
+allows it in the app. On Android it is set with the app's notifications.
+Until that is in place, a very urgent alert on a silent phone can go unheard.
+
+Once the caregivers are alerted, each is asked after 1 minute whether they called
 the ambulance (`CAREGIVER_CHECK_AFTER_SEC`): no or no answer, an SMS asks them
 to call 997; yes or on the way, the instructions, and asked again after 5
-minutes (`CAREGIVER_RECHECK_SEC`). What happens when no caregiver answers is the
-client's to decide (their item 6). Any alert kind not in the urgent list goes
-`now`. Device notices (`check_patch`, `poor_signal`, `small_signal`,
-`small_signal_persistent`) name their own `audience` instead.
+minutes (`CAREGIVER_RECHECK_SEC`). When no caregiver answers, the alert is
+sent to them again every 5 minutes until one answers (`CAREGIVER_RESEND_SEC`;
+the team's decision, 16 December 2026, on the client's item 6). Any alert
+kind not in the urgent list goes `now`.
+
+Device notices have no route. `poor_signal` and `small_signal` name the
+patient as their `audience`, `small_signal_persistent` the caregiver.
+`check_patch` names none yet: whether the caregiver is told when monitoring
+stops is a question for the client. It says what to do by its cause
+(evidence `cause`; `CHECK_PATCH_DETAIL` in `decision_layer.py`):
+
+| `cause` | When | Text |
+|---|---|---|
+| `patch` | a lead off, or the patch not streaming | the patch seems detached; press it back on |
+| `bluetooth` | the phone lost the link | the phone lost the patch; bring the phone closer |
+
+A gap the user meant (charging, or the patch switched off) gives no notice:
+the app shows it. For a lead off or a lost link, the notice comes when 4 of
+the last 6 ShockableNet windows have no signal (`lead_off_rule`): 7.5 to
+10 s after the gap starts
+in `exports/app_reference_golden_v2.json` (`gap/lead_off` 107.5 s,
+`gap/link_down` 110.0 s, both gaps from 100 s).
 
 Why: the urgent tier holds the kinds of the ARIC ECG patch study's alert list
 (bradycardia below 40, narrow QRS tachycardia over 180, AF/AFL over 180 or
@@ -73,7 +110,7 @@ patch cannot tell sleep from waking.
 | PVC couplets / triplets | counts; NSVT (3 or more over 100 bpm, under 30 s); an example strip of each a day | report | beat model | 2017 AHA/ACC/HRS |
 | Ventricular bigeminy / trigeminy | episodes (3 cycles or more); an example strip of each a day | report | beat model | |
 | PACs | count; an example strip a day | report | beat model | |
-| Artifact | quality gate before every model; size check on the comparator's beats; "check the patch" notice on lead-off | info | gate, comparator, lead-off | `docs/model1_quality_gate.md` |
+| Artifact | quality gate before every model; size check on the comparator's beats; "check the patch" notice on lead-off or a lost link (by cause, above) | info | gate, comparator, lead-off | `docs/model1_quality_gate.md` |
 | (device) Small signal | patient's QRS on the patch-on template under 0.5 mV: "small_signal" asks the patient to move the patch; still small after the move: "small_signal_persistent" tells the caregiver rate alerts are less reliable. No alert is turned off | info | patch-on template | `docs/small_qrs.md`; Philips (QRS over 0.5 mV); EC13 |
 | (device) Poor signal | the gate rejected more than 2/3 of the rate windows of the last 30 s, leads on: "poor_signal" tells the patient the rate, AF, WCT and SVT alerts are paused and asks to press the patch on and keep still; once per episode (it ends after 30 s with no rejected window). Pause, asystole and VF/VT keep running | info | quality gate | IEC 60601-2-27 (a technical alarm when the monitor cannot work); Philips ST/AR "Cannot Analyze ECG" (more than 2/3 of the last 30 s) |
 
@@ -110,7 +147,9 @@ the automated analysis first. MUNJI has no technician, so:
 
 - VF/VT first, then WCT, then everything else.
 - While a VF/VT or WCT episode is open, the AF alert and the rate warnings
-  are held: the person is already being told the most urgent thing. Critical
+  are held: the person is already being told the most urgent thing.
+- A window with samples missing counts nothing cardiac, as a window with a
+  lead off does, so a gap never reads as asystole. Critical
   rate alerts (profound bradycardia, asystole) are never held.
 - While a VF/VT or WCT episode is open, the SVT path is held: a rhythm that
   might be VT is never called SVT.
@@ -124,22 +163,67 @@ the automated analysis first. MUNJI has no technician, so:
 
 ## What the app sends in
 
-| Call | When | What |
-|---|---|---|
-| `on_shockable` | every 2.5 s | P(shockable), the rate report, gate, lead-off, and the window's sharp peaks from the notch sign (own-beat check, `rules/notch_sign.py`) |
-| `on_rhythm` | every rhythm window | P(NSR, AF, other), gate, lead-off |
-| `on_rate` | every rate window | the rate engine's findings, gate, lead-off |
-| `on_beats` | every beat window | the beat model's beats |
-| `on_template_beats` | every beat window | per beat: (time, unlike, plausible); unlike = score > the checkpoint's threshold, plausible = the size check |
-| `on_fast_narrow` | every 2.5 s | the tracker's events |
-| `set_baseline` | once per patch | the wide-baseline model's answer on the patch-on template |
+From `munji_ai/inference/app_reference.py`, the order the Dart port follows
+(its docstring has the order within one time step). A window with any sample
+missing runs no model and is still sent, as the last column says.
+
+| Call | When | What | A window with samples missing |
+|---|---|---|---|
+| `on_patch_template` | at patch-on, and again after a new measurement or a moved patch | the patient's QRS size on the template (mV), for the small-signal notices | |
+| `set_baseline` | with each patch-on template | the wide-baseline model's answer on it | |
+| `on_shockable` | every 2.5 s | P(shockable), the rate report of the rate window ending then, gate, lead-off; the namer's P(VT) (shadow mode). `beats` is None in the app: the own-beat check is off | P not read (NaN), `usable=False`, `no_data` = `patch`, `bluetooth` or `intended` |
+| `on_rhythm` | every rhythm window (30 s every 15 s) | P(NSR, AF, other), gate, lead-off | `usable=False` |
+| `on_rate` | every rate window (40 s every 2.5 s) | the rate engine's findings, gate, lead-off | `rate=None`, `complete=False` |
+| `on_beats` | every beat window (20 s every 10 s) | the beat model's beats | no beats, `usable=False` |
+| `on_template_beats` | every beat window | per beat: (time, unlike, plausible); unlike = score > the checkpoint's threshold, plausible = the size check | no beats, `usable=False` |
+| `on_beat_check` | every beat window, and once at the end (`BeatTrack.flush`) | the beat model's beats for the rate check (`BeatTrack.add_window`) | the window marked not analysed |
+| `on_fast_narrow` | every 2.5 s | the tracker's events, with their window's gate verdict and lead-off | the tracker starts again after the gap |
+| `flush` | at the end of a wear | decides every window still waiting for the beat check | |
 
 ## Known limits
 
 - Strong tremor (Parkinsonian, 4 to 9 Hz, 6 dB or stronger on the patch)
-  raises false VF/VT alerts: 15 per 24 h of tremor at 6 dB in the tremor
-  stress test (`docs/tremor_stress.md`). The fix tried so far failed its
-  safety bar and is off.
+  raises false VF/VT alerts: 32.4 per 24 h of tremor at 6 dB in the tremor
+  stress test, with the ShockableNet the app ships (run 4,
+  `docs/tremor_stress.md`; the 15 once given here was run 2, an older model).
+  The fix tried so far failed its safety bar and is off.
+- False tachycardia alerts: 2.96 per 24 h on 300 new Icentia11k patients with
+  the beat check and beat model v3 (54 to 42 in 341 h), against the bar of
+  0.5 (`tachy_rules_eval.py`'s bar F, not met; `config.py`,
+  `BEAT_CHECK_TACHY`). Most come from patients whose patch-on QRS is under
+  0.5 mV (below).
+- The tachycardia check lost none of the 64 true alerts it was measured on
+  (SHDB-AF and LTAFDB val; `experiments/tachy_check_eval.py`). With 0 of 64,
+  it can still lose up to about 5% of true alerts (95% upper bound, the rule
+  of three: 3/64; Hanley and Lippman-Hand, JAMA 1983, PMID 6827763).
+- The bradycardia check with beat model v3 withheld 1 of 15 labelled
+  bradycardia alerts on the new Icentia11k patients (p02915_s00), where by eye
+  the labels likely miss beats (`experiments/beat_check_v3_why.py`); none on
+  CinC 2015, EDB or Fantasia (`experiments/beat_check_v3_eval.py`).
+- A patch-on QRS under 0.5 mV (`SMALL_QRS_MV`; 22% of the new Icentia11k
+  patients) brings most of the false rate alerts (pauses, asystole and slow
+  rates): about 278 per 24 h
+  or more on those 67 records (278.00 with the gap-search guard; the rule now,
+  pauses not checked, sends a little more overall: 79.85 against 76.54; ours,
+  `experiments/beat_check_alike_eval.py`, `docs/beat_check_pause.md`), against
+  79.85 on all 300. The small-signal notices ask the patient to move the patch.
+- Bradycardia in a heart block is not measured: if the beat model counts P
+  waves as beats, the bradycardia check can withhold a real one (seen only
+  with a stand-in model; `docs/beat_check_pause.md`, Limits).
+- After any gap in the signal (a lost link, a lead off, charging) the windows
+  come back only as they end clear of it: ShockableNet about 10 s after the
+  samples return, the rate engine (pause, rate) about 45 s, RhythmNet 35 to
+  50 s (`app_reference.py`, Gaps). Nothing is filled in, so nothing cardiac is
+  judged on samples that never came.
+- A single lead can hide a run: on CinC 2015 `v131l` a true VT run was plain
+  on lead II and hardly seen on V, the lead read (`experiments/cinc_strip.py`).
+  That V is not the patch's CM5; what CM5 shows of such runs is not known.
+- Where a bedside monitor alarms, MUNJI may only report, by design: a run of
+  5 ventricular beats is a VT alarm in the PhysioNet/CinC 2015 Challenge
+  (Clifford et al. 2016), but a run that ends by itself under 30 s is NSVT,
+  report only, here (`v131l`); a rate over 140 for 17 beats is their extreme
+  tachycardia, but 140 to 180 is report only here (`t106s`;
+  `experiments/cinc_alarm_definition.py`).
 - The gate passes some noise: about 0.30 comparator alerts per 24 h in that
   noise (the gate owner is told; the size check removes the worst of it).
 - IVCD: the wide-baseline model calls 44% of it wide; left anterior fascicular

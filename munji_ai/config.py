@@ -605,24 +605,30 @@ NOTIFY_TACHY_URGENT_BPM = 180      # at or above, held NOTIFY_SUSTAIN_SEC
 # with a symptom question (evidence "advice": "symptoms"; the app holds the
 # text) and is listed in the caregiver's app. Evidence "caregiver" names the
 # route; the app runs it, the decision layer only names it:
-#   "now"  (very urgent, critical): an SMS and a call to the caregivers at
-#          once, with the instructions; the patient's alarm and symptom question
-#          go out at the same time.
+#   "now"  (very urgent, critical): an SMS and an alert notification to the
+#          caregivers at once, with the instructions; the patient's alarm and
+#          symptom question go out at the same time.
 #   "ask_patient_first"  (urgent, warning): the patient is asked first and has
 #          SYMPTOM_REPLY_WAIT_SEC to answer. Fine: a light notification to the
 #          caregiver (the readings are not as usual, the patient says they are
-#          fine, please check on them). Symptoms or no answer: an SMS and a call
-#          to the caregivers.
-# Then, on either route once the caregivers are called, each is asked after
+#          fine, please check on them). Symptoms or no answer: an SMS and an
+#          alert notification to the caregivers.
+# No automated call (the team's decision, 16 Dec 2026). A very urgent alert
+# has to sound on a phone set to silent: on iOS a Critical Alert, which Apple
+# grants on request and the user then allows; on Android, the app's
+# notifications (docs/alerts.md).
+# Then, on either route once the caregivers are alerted, each is asked after
 # CAREGIVER_CHECK_AFTER_SEC whether they called the ambulance: no or no answer,
 # an SMS asks them to call 997; yes or on the way, the instructions, and asked
-# again after CAREGIVER_RECHECK_SEC. What happens when no caregiver answers is
-# still the client's to decide (their item 6). Any alert not listed here goes
-# "now": an unknown kind takes the most urgent route.
+# again after CAREGIVER_RECHECK_SEC. When no caregiver answers, the alert is
+# sent to them again every CAREGIVER_RESEND_SEC until one answers (the team's
+# decision, 16 Dec 2026, on the client's item 6). Any alert not listed here
+# goes "now": an unknown kind takes the most urgent route.
 ASK_PATIENT_FIRST = ("pause", "sustained_bradycardia", "sustained_tachycardia", "AF/AFL", "fast_narrow")
 SYMPTOM_REPLY_WAIT_SEC = 30.0      # the client's flow
 CAREGIVER_CHECK_AFTER_SEC = 60.0   # the client's flow, step 4
 CAREGIVER_RECHECK_SEC = 300.0      # the client's flow, step 6
+CAREGIVER_RESEND_SEC = 300.0       # no caregiver answered: send again, until one does (the team, 16 Dec 2026)
 # Why. The urgent tier holds the kinds of the ARIC ECG patch study's alert
 # list (its reviewer form: bradycardia below 40 held over 30 s, narrow QRS
 # tachycardia over 180 held 60 s, AF/AFL with a mean rate over 180 or under 40
@@ -658,15 +664,17 @@ FAST_NARROW_LABEL = False
 # Windows the rate engine runs on, derived from the definitions above, not
 # chosen. 40 s holds a 30 s sustained run whole (40 - 2.5 > 30), and so also a
 # gap longer than 6 s and a 5-beat run at any rate a heart can hold. Latency is
-# the definition itself (30 s, or the gap) plus at most one stride; brady and
-# sustained tachycardia alerts wait 10 to 17.5 s more for the beat model check
-# (BEAT_CHECK, BEAT_CHECK_TACHY), and pause alerts too with BEAT_CHECK_PAUSE
-# (off).
+# the definition itself (30 s, or the gap) plus at most one stride, plus the
+# app's filter (a sample is final 4 s after it came: app_reference.py); brady
+# and sustained tachycardia alerts wait 10 to 17.5 s more for the beat model
+# check (BEAT_CHECK, BEAT_CHECK_TACHY), and pause alerts too with
+# BEAT_CHECK_PAUSE (off). So an asystole reaches the phone 10 to 12.5 s after
+# the last beat (synthetic/asystole: last beat 119.8 s, sent at 131.5 s).
 RULES_WINDOW_SEC = 40.0
 RULES_STRIDE_SEC = 2.5
 
 # Confirmation windows — N of M consecutive positives before an alert fires.
-# A single window must never trigger a phone call.
+# A single window must never trigger an alert.
 # The rate rules carry their own persistence (beats held, or gap length), so
 # one window with a finding is already confirmed: (1, 1). "asystole" covers
 # the whole absence family (pause and asystole) in the decision layer.
@@ -711,7 +719,15 @@ RATE_VOTE_RULE = (3, 4)
 # alerts). The rule passed its bars, fixed before each
 # run, twice: experiments/beat_check_eval.py and beat_check_more.py (300 new
 # Icentia11k patients: false alerts per 24 h 112.6 -> 94.8; EDB 25% fewer; no
-# true alarm lost on CinC 2015 or labelled alert lost on any source).
+# true alarm lost on CinC 2015 or labelled alert lost on any source). Those
+# runs likely had beat model v2 (experiments/beat_check_v3_eval.py, Why).
+# With v3, the model the app ships (beat_check_v3_eval.py, 15 Dec 2026, bars
+# fixed before the run): no true alarm lost on CinC 2015 (asystole 6, brady
+# 28, tachycardia 86, with and without), false alerts on the new Icentia11k
+# patients 105.13 -> 66.33 per 24 h, but bars D and I failed. D: 1 of 15
+# labelled bradycardia alerts withheld (p02915_s00), where by eye the labels
+# likely miss beats (beat_check_v3_why.py). I: 7 of 543 clean built pauses got
+# no alert, so pauses are no longer checked (BEAT_CHECK_PAUSE, below).
 BEAT_CHECK = True
 # The same check before a tachycardia finding, any of the family (over 100 bpm
 # held 17 beats, 150 or more, or 180 held 30 s): kept only if the beat model's

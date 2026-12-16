@@ -110,12 +110,13 @@ Rate rules (rate engine)
     caregiver's app; each carries evidence "caregiver": "ask_patient_first"
     (the urgent tier: pause, sustained bradycardia, sustained tachycardia,
     AF/AFL, SVT; the patient is asked first, then the caregiver gets a light
-    notification if the patient is fine, an SMS and a call if not or with no
-    answer in config.SYMPTOM_REPLY_WAIT_SEC) or "now" (the very urgent tier,
-    and any other kind: an SMS and a call to the caregivers at once). The app
-    runs the route. An escalation within an episode (pause to asystole,
-    sustained to profound bradycardia) is a new alert with its own route, so
-    the caregivers are called the moment it becomes an emergency. Device
+    notification if the patient is fine, an SMS and an alert notification if
+    not or with no answer in config.SYMPTOM_REPLY_WAIT_SEC) or "now" (the
+    very urgent tier, and any other kind: an SMS and an alert notification to
+    the caregivers at once; no automated call). The app runs the route. An
+    escalation within an episode (pause to asystole, sustained to profound
+    bradycardia) is a new alert with its own route, so the caregivers are
+    alerted the moment it becomes an emergency. Device
     notices name their own audience instead ("audience").
 
     The engine holds each finding over its run (beats, 30 s, or the gap), so

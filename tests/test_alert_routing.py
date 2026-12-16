@@ -7,6 +7,9 @@ pause, sustained bradycardia, sustained tachycardia, AF/AFL and SVT (fast_narrow
 "ask_patient_first"; asystole, profound bradycardia, VF/VT and WCT carry "now"; an escalation within an episode is
 "now" the moment it comes; device notices carry neither field.
 
+The resend, expected (written 16 December 2026, before the run): when no caregiver answers, the app sends the alert
+again every CAREGIVER_RESEND_SEC, 300 s (the team's decision); the decision layer is unchanged by it.
+
     python tests/test_alert_routing.py
 """
 
@@ -216,6 +219,8 @@ def main() -> int:
                                          "fast_narrow"))
     check("the flow's times: 30 s for the patient's answer, the caregiver asked after 1 min and again after 5 min",
           (C.SYMPTOM_REPLY_WAIT_SEC, C.CAREGIVER_CHECK_AFTER_SEC, C.CAREGIVER_RECHECK_SEC) == (30.0, 60.0, 300.0))
+    check("no caregiver answered: the alert sent again every 5 min (the team, 16 December 2026)",
+          C.CAREGIVER_RESEND_SEC == 300.0)
     check("the 13 December names are gone (one list, one meaning)",
           not hasattr(C, "CAREGIVER_IN_APP_ONLY") and not hasattr(C, "SYMPTOM_ADVICE_KINDS"))
 

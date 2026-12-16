@@ -71,6 +71,7 @@ Ours, labelled as such, each with the measurement that required it:
 | re-learning after 3.4 s with nothing accepted | 8-10 mV artifact left even the stall rule 17x too high; beats around it: 5.6% found before, 96.6% after |
 | T-wave check needs 360 ms AND half the running RR (the paper: OR) | above 167 bpm every beat was slope-tested; AF at 170-210 bpm counted at 63-71%, most true tachycardia alarms on CinC 2015 missed |
 | patient QRS-size memory (median of 8 sinus-like beats; recovered beats must be at least half of it; re-learning that finds none keeps the old levels) | the published stall rule counted P waves of 0.20-0.30 mV in ventricular standstill, so asystole read as a normal rate |
+| the patient's own P wave is not counted (`P_WAVE_CHECK`, on since 6 Dec 2026): a candidate alike the P wave learnt at patch-on (`rules/p_wave.py`), and more like it than like the patient's QRS template, is not a beat, by any of the three ways a beat is accepted | on a synthetic complete heart block with P waves of 0.5 mV (QRS 1.0 mV at 21 bpm) the rate read 75 bpm, so the bradycardia was missed; CinC 2015 b187l's true bradycardia was lost the same way. The run of 6 Dec (`experiments/p_wave_eval.py`): no real alert lost on 300 new Icentia11k patients, EDB, Fantasia and CinC 2015, false alerts 60.24 to 60.31 per 24 h. A P wave was learnt for 125 of the 300; without one the detector is unchanged |
 | (not adopted) the size known from patch-on (`ref_amp_mv`): the memory starts from the patient's QRS on the patch-on template, and a beat under 0.5 mV (EC13 must-count) must be at least half of it | aimed at paced beats lost after a large one and at a window of P waves only (0.20-0.30 mV) reading 60 bpm. Failed its bar on 30 Nov: false alerts fell (NSRDB 2.44 to 0.38, Icentia11k 110.6 to 61.1 per 24 h) but 9 of 13 caught alerts were lost on Icentia11k. The app does not pass it. `docs/patient_qrs_size.md` |
 | (not adopted) EC13's must-count size in the size rule (`qrs_detect.MUST_COUNT`): a recovered beat of 0.5 mV or more is never turned down by the size rule | aimed at LTSTDB s30771's missed true pause, which began right after a beat under half the patient's. Failed its bars on 14 Dec: one more false asystole alarm on CinC 2015, a REAL bradycardia alert lost on Icentia11k, LTSTDB's false alerts 2.10 to 2.23 per 24 h, 3 of 168 synthetic bradycardia streams each losing an alert; s30771's pause missed with it too. Off. `docs/must_count.md` |
 
@@ -128,7 +129,8 @@ baseline depends on it.
 |---|---|---|
 | Signal | model path (0.5-40 Hz + notch), **millivolts**, never normalised | the amplitude floor is an absolute voltage |
 | Window | 40 s every 2.5 s (`RULES_WINDOW_SEC`, `RULES_STRIDE_SEC`) | a 30 s sustained run, and a gap over 6 s, always fit whole |
-| Missing samples | `complete=False`, never zero- or hold-filled | a filled gap reads as asystole |
+| Missing samples | `complete=False`, never zero- or hold-filled; the app knows them from the patch's packet numbers and status (`inference/ble_packets.py`, the team's rule of 16 Dec 2026) | a filled gap reads as asystole |
+| P wave | the one learnt at patch-on (`p_wave=`), or None | `P_WAVE_CHECK` |
 | Lead status | `lead_off=True/False`, `None` if unknown | judges absence findings |
 
 ## Decision layer (`on_rate`)
@@ -141,8 +143,10 @@ baseline depends on it.
 | Episodes | one alert per episode; one more if it escalates (urgent to emergent); a new episode after 6 quiet windows |
 | Rate findings | need a gate-accepted window |
 | Absence findings | need leads on; with lead status unknown, the gate decides (ACLS: check the leads before calling a flat line asystole) |
+| Beat model check (`BEAT_CHECK`, `BEAT_CHECK_TACHY`) | a bradycardia or tachycardia finding waits for the beat model's beats in the same window (10 to 17.5 s, at most `BEAT_CHECK_MAX_WAIT_SEC`, 20 s) and is sent only if they give the same finding (`rules/beat_check.py`). A pause is not checked since 15 Dec 2026 (`BEAT_CHECK_PAUSE`, `docs/beat_check_pause.md`); asystole never waits |
+| Who is told | each cardiac alert carries `caregiver` (`now` or `ask_patient_first`) and `advice: symptoms`; the app runs the route (`docs/alerts.md`) |
 | Leads off / missing samples | nothing cardiac; counted in `lead_off_windows`, `no_data_windows` |
-| Priority | during VF/VT only emergent (critical) rate alerts pass |
+| Priority | during VF/VT or WCT only emergent (critical) rate alerts pass |
 
 ## Measurement constants (no clinical number exists for these)
 
