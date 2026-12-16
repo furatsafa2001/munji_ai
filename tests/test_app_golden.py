@@ -29,6 +29,12 @@ Expected (written 15 December 2026, before the first run; the packet parts added
                 not among the stages
     NaN         (added after the first run) plain() writes a NaN as None; a report holding a NaN compares as the
                 same with itself and with null, a number in its place differs; main's file is strict JSON
+    not known   (added 16 December 2026, before the fix was run) the case as the file holds it (strict JSON, read
+                back): null or NaN in the port where it has a number, at one decoded sample (null, NaN), every
+                decoded sample (NaN), a filter sample (null, NaN), a gate block (null, NaN), a rate window's t,
+                an alert's t (null, NaN) and `at`: DIFFERS each, none crashing; a number in the port where it
+                has null (a filter sample): DIFFERS; null on both sides (a filter sample, a gate block): same;
+                --check on a port with a null filter sample: 1
     cinc_case   among made-up records: the first true asystole in name order with no sample missing (one with a
                 missing sample passed over), a false asystole as false, none for a kind with no record
     main        on stand-in models, synthetic/small: the file holds the input's description and the case's packets,
@@ -243,6 +249,45 @@ def main() -> int:
     check("a NaN in the report: same with itself and with null, look with a number", (r1, r2, r3) == (
         "same", "same", "look"), str((r1, r2, r3)))
 
+    print("not known")
+    ef = json.loads(json.dumps(G.plain(e), allow_nan=False))      # the case as the file holds it
+    nan = float("nan")
+    plants = {
+        "a decoded sample null": lambda g: g["decoded"]["mv"].__setitem__(10, None),
+        "a decoded sample NaN": lambda g: g["decoded"]["mv"].__setitem__(10, nan),
+        "every decoded sample NaN": lambda g: g["decoded"].__setitem__("mv", [nan] * len(g["decoded"]["mv"])),
+        "a filter sample null": lambda g: g["filter"].__setitem__(10, None),
+        "a filter sample NaN": lambda g: g["filter"].__setitem__(10, nan),
+        "a gate block null": lambda g: g["gate"][3].__setitem__(1, None),
+        "a gate block NaN": lambda g: g["gate"][3].__setitem__(1, nan),
+        "a rate window's t NaN": lambda g: g["rate"][2].__setitem__("t", nan),
+        "an alert's t null": lambda g: g["alerts"][0].__setitem__(0, None),
+        "an alert's t NaN": lambda g: g["alerts"][0].__setitem__(0, nan),
+        "an alert's at NaN": lambda g: g["alerts"][0].__setitem__(4, nan),
+    }
+    got = {}
+    for name, change in plants.items():
+        g = copy.deepcopy(ef)
+        change(g)
+        try:
+            got[name] = G.compare(ef, g)["verdict"]
+        except Exception as x:                                     # a crash is a finding here
+            got[name] = f"crash: {type(x).__name__}"
+    check("null or NaN where the reference has a number: DIFFERS each, none crashing",
+          all(v == "DIFFERS" for v in got.values()), "; ".join(f"{k}: {v}" for k, v in got.items() if v != "DIFFERS"))
+    eg = copy.deepcopy(ef)
+    eg["filter"][10] = None
+    eg["gate"][3][1] = None
+    r_num = G.compare(eg, copy.deepcopy(ef))
+    r_null = G.compare(eg, copy.deepcopy(eg))
+    check("a number where the reference has null: DIFFERS", r_num["verdict"] == "DIFFERS", str(r_num["values"]))
+    check("null on both sides (a filter sample, a gate block): same", r_null["verdict"] == "same", str(r_null))
+    holed_f = copy.deepcopy(ef)
+    holed_f["filter"][10] = None
+    said = G.compare(ef, holed_f)["values"]
+    named = any("filter: null at sample 500, expected" in v for v in said)
+    check("the line names what came and what was expected", named, str(said))
+
     print("cinc_case")
     tmp = Path(tempfile.mkdtemp())
     (tmp / "training").mkdir()
@@ -279,6 +324,14 @@ def main() -> int:
     port = tmp / "port.json"
     port.write_text(json.dumps({"cases": {x["name"]: x["expected"] for x in doc["cases"]}}))
     check("--check of its own answers: 0", G.main(["--check", str(port), "--golden", str(out)]) == 0)
+    holed = {x["name"]: copy.deepcopy(x["expected"]) for x in doc["cases"]}
+    for x in holed.values():
+        x["filter"][10] = None
+    port_null = tmp / "port_null.json"
+    port_null.write_text(json.dumps({"cases": holed}))
+    with contextlib.redirect_stdout(io.StringIO()):
+        code_null = G.main(["--check", str(port_null), "--golden", str(out)])
+    check("--check on a port with a null filter sample: 1", code_null == 1, f"exit {code_null}")
     check("no checkpoints: 1", G.main(["--checkpoints", str(tmp / "none"), "--only", "synthetic/small"]) == 1)
     check("--check with no files: 1", G.main(["--check", str(tmp / "p.json"), "--golden", str(tmp / "g.json")]) == 1)
     part = tmp / "port_decoded.json"

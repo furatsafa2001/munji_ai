@@ -49,6 +49,8 @@ How a port is checked (--check), the tolerances of exports/beat_path_raw_golden.
     values      the decoded signal within 1e-9 mV and the same number of samples (new: the app's scale in float64
                 gives the same value to the last digits, and a wrong scale, byte order or sign is off by a count,
                 1.5e-3 mV, or more); the filter within 1e-6 mV; P(usable), and every model's probability, within 1e-4;
+                a value known on one side only (a number against null or NaN) is out of its tolerance, null on
+                both sides is the same (added 16 December 2026, below);
     decisions   the same, except a window whose mean P(usable) is within raw_golden.NEAR_LINE (1e-3) of its
                 line (usable may go either way) and a beat window whose argmax margin is under 1e-3 (a beat may
                 move a sample or change class);
@@ -105,6 +107,21 @@ Made again (15 December 2026, Safa's Mac, 55 s; experiments/pause_check_off_eval
 E1 to E5 as expected. 12 of 13 synthetic cases pass step 2's judge, noise sends VF/VT at 135 s; TFLite 17 of 17
 "same"; pushed 37 at a time, 17 of 17 "same"; 6.0 MB; no sample past the int16 limits. synthetic/asystole: a pause
 at 125.0 s, then its asystole at 127.5 s; every other case's alerts as before.
+
+The checker and a value not known (16 December 2026, found in the review of the port's stage 2): a port value that
+is null (or NaN) where the reference has a number passed as "same" in the decoded signal, the filter, a gate block,
+a window's time and an alert's t and `at` (the difference was NaN, and NaN > tolerance is False), and a null gate
+block or alert time stopped the checker (TypeError). Checked on synthetic/asystole through the stand-in models
+before the fix: of eleven planted values, nine "same" and two crashes (tests/test_app_golden.py plants them). The
+rule now, in every numeric comparison: a value known on one side only (a number against null or NaN, either way) is
+out of its tolerance, so DIFFERS; null or NaN on both sides is the same (not known, both), as in the report since
+15 December. Only the checker changed: the file, its tolerances and the reference's answers did not, so nothing
+needs making again. Expected (written before the fix was run): each of the planted values DIFFERS and nothing
+crashes; null on both sides, the same; a copy and every check before as before; the port's stages checked so far
+(decoded, filter, gate) as before, since its test already requires every value finite.
+Result (16 December 2026, Linux, the stand-in models): as expected. All eleven planted values DIFFERS, none
+crashing, each line naming what came and what was expected; null on both sides the same; a number where the
+reference has null DIFFERS; --check on a port with a null filter sample exits 1; every earlier check as before.
 
 Not covered, to be agreed with the app side first: lost packets and new connections (a jump of the sequence number,
 a sequence that starts again); whether the ECG keeps coming while a lead is off (this file assumes it does, with the
@@ -387,6 +404,68 @@ def _close(a, b, tol: float) -> bool:
     return a == b
 
 
+def _num(v) -> float:
+    """A JSON number as a float; null, NaN, infinity and anything that is not a number as NaN (not known)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, np.integer, np.floating)):
+        return math.nan
+    x = float(v)
+    return x if math.isfinite(x) else math.nan
+
+
+def _one_sided(e, g) -> bool:
+    """A value known on one side only: a number against null or NaN, either way."""
+    return math.isnan(_num(e)) != math.isnan(_num(g))
+
+
+def _off(e, g, tol: float) -> bool:
+    """g is not e within tol (absolute): a value known on one side only is off; not known on both sides is not."""
+    a, b = _num(e), _num(g)
+    if math.isnan(a) or math.isnan(b):
+        return math.isnan(a) != math.isnan(b)
+    return abs(a - b) > tol
+
+
+def _seq(v):
+    """A list of values (a JSON array, or an array from the run), or None when it is not one."""
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    return list(v) if isinstance(v, (list, tuple)) else None
+
+
+def _diffs(e: list, g: list) -> np.ndarray:
+    """Per value of g against e (the same length): |difference|; inf where a value is known on one side only; 0
+    where it is known on neither."""
+    a, b = np.array([_num(v) for v in e], float), np.array([_num(v) for v in g], float)
+    na, nb = np.isnan(a), np.isnan(b)
+    with np.errstate(invalid="ignore"):
+        d = np.abs(a - b)
+    return np.where(na | nb, np.where(na == nb, 0.0, np.inf), d)
+
+
+def _shown(v) -> str:
+    """A value as the line shows it: null, nan, inf, or the value."""
+    return "null" if v is None else str(float(v)) if isinstance(v, (float, np.floating)) else f"{v}"
+
+
+def _secs(v) -> str:
+    x = _num(v)
+    return _shown(v) if math.isnan(x) else f"{x:.3f}"
+
+
+def _samples_off(stage: str, e, g, tol: float) -> str | None:
+    """The decoded signal or the filter (every FILTER_EVERY-th sample, mV): the line saying how g is off, or None."""
+    a, b = _seq(e), _seq(g)
+    if b is None or len(b) != len(a):
+        return f"{stage}: {'no list of' if b is None else len(b)} samples, expected {len(a)}"
+    d = _diffs(a, b)
+    if not d.size or d.max() <= tol:
+        return None
+    i = int(np.argmax(d))
+    if math.isinf(d[i]):
+        return f"{stage}: {_shown(b[i])} at sample {i * FILTER_EVERY}, expected {_shown(a[i])}"
+    return f"{stage}: {d[i]:.2e} mV at sample {i * FILTER_EVERY}"
+
+
 def _near(mean, line: float) -> bool:
     return mean is not None and abs(mean - line) < TOL["near_line"]
 
@@ -409,19 +488,13 @@ def compare(exp: dict, got: dict, stages=STAGES) -> dict:
         if d_g.get("samples") != d_e["samples"]:
             values.append(f"decoded: {d_g.get('samples')} samples, expected {d_e['samples']}")
         else:
-            a, b = np.asarray(d_e["mv"], float), np.asarray(d_g.get("mv", []), float)
-            if a.shape != b.shape:
-                values.append(f"decoded: {b.size} values, expected {a.size}")
-            elif a.size and np.max(np.abs(a - b)) > TOL["decoded_mv"]:
-                i = int(np.argmax(np.abs(a - b)))
-                values.append(f"decoded: {abs(a[i] - b[i]):.2e} mV at sample {i * FILTER_EVERY}")
+            line = _samples_off("decoded", d_e["mv"], d_g.get("mv"), TOL["decoded_mv"])
+            if line:
+                values.append(line)
     if "filter" in want:
-        f_e, f_g = np.asarray(exp["filter"], float), np.asarray(got["filter"], float)
-        if f_e.shape != f_g.shape:
-            values.append(f"filter: {f_g.size} samples, expected {f_e.size}")
-        elif f_e.size and np.max(np.abs(f_e - f_g)) > TOL["filter_mv"]:
-            i = int(np.argmax(np.abs(f_e - f_g)))
-            values.append(f"filter: {abs(f_e[i] - f_g[i]):.2e} mV at sample {i * FILTER_EVERY}")
+        line = _samples_off("filter", exp["filter"], got["filter"], TOL["filter_mv"])
+        if line:
+            values.append(line)
     for stage, keys in (("gate", None), ("comparator", ("beats",)), ("shockable", ("p", "p_vt", "mean")),
                         ("rhythm", ("p", "mean")), ("beat", ("mean",)), ("rate", ("mean",))):
         if stage not in want:
@@ -432,11 +505,12 @@ def compare(exp: dict, got: dict, stages=STAGES) -> dict:
             continue
         for re_, rg in zip(e, g):
             if stage == "gate":
-                if re_[0] != rg[0] or abs(re_[1] - rg[1]) > TOL["p"]:
+                if (not isinstance(rg, (list, tuple)) or len(rg) != len(re_) or re_[0] != rg[0]
+                        or _off(re_[1], rg[1], TOL["p"])):
                     values.append(f"gate: block at {re_[0]}: {rg} for {re_}")
                     break
                 continue
-            if abs(re_["t"] - rg.get("t", -1)) > TOL["time_s"]:
+            if _off(re_["t"], rg.get("t"), TOL["time_s"]):
                 values.append(f"{stage}: a row at {rg.get('t')} s, expected {re_['t']} s")
                 break
             bad = [k for k in keys if not _close(re_.get(k), rg.get(k), TOL["p"])] if stage != "comparator" else [
@@ -461,10 +535,15 @@ def compare(exp: dict, got: dict, stages=STAGES) -> dict:
         if not _close(exp[stage], got[stage], TOL["time_s"]):
             decisions.append(f"{stage}")
     ea, ga = (exp["alerts"], got["alerts"]) if "alerts" in want else ([], [])
-    if len(ea) != len(ga) or any(a[1:4] != b[1:4] or abs(a[0] - b[0]) > TOL["time_s"]
-                                 or abs(a[4] - b[4]) > TOL["time_s"] for a, b in zip(ea, ga)):
-        decisions.append("alerts: " + "; ".join(f"{a[1]} at {a[0]:.3f} s" for a in ga[:6])
-                         + f" (expected: {'; '.join(f'{a[1]} at {a[0]:.3f} s' for a in ea[:6]) or 'none'})")
+    unknown = [(k, j) for k, (a, b) in enumerate(zip(ea, ga)) for j in (0, 4) if _one_sided(a[j], b[j])]
+    if unknown:
+        k, j = unknown[0]
+        values.append(f"alerts: alert {k}'s {'t' if j == 0 else 'at'} is {_shown(ga[k][j])}, expected "
+                      f"{_shown(ea[k][j])}")
+    elif len(ea) != len(ga) or any(a[1:4] != b[1:4] or _off(a[0], b[0], TOL["time_s"])
+                                   or _off(a[4], b[4], TOL["time_s"]) for a, b in zip(ea, ga)):
+        decisions.append("alerts: " + "; ".join(f"{a[1]} at {_secs(a[0])} s" for a in ga[:6])
+                         + f" (expected: {'; '.join(f'{a[1]} at {_secs(a[0])} s' for a in ea[:6]) or 'none'})")
     if values:
         verdict = "DIFFERS"
     elif decisions:
@@ -485,7 +564,7 @@ def _comparator_close(e, g) -> bool:
     """The comparator's beats: the same samples, P(ventricular) within the tolerance."""
     if not isinstance(g, list) or len(e) != len(g):
         return False
-    return all(b[0] == c[0] and abs(b[1] - c[1]) <= TOL["p"] for b, c in zip(e, g))
+    return all(b[0] == c[0] and not _off(b[1], c[1], TOL["p"]) for b, c in zip(e, g))
 
 
 def check(golden: dict, port: dict, stages=None) -> tuple:
