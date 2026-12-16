@@ -69,6 +69,17 @@ Expected answer (written 16 December 2026, before any run; ours):
   V5. the decision layer's file: replaying each case's calls on a new DecisionLayer gives back every alert;
   V6. each file under 10 MB;
   V7. no sample past the int16 limits.
+
+The files' run (16 December 2026, a Mac, 294 s; tests/run_all.py first: 157 passed, 0 skipped, 0 failed): V1 to V7
+as expected. 26 cases, none missing; TFLite 26 of 26 "same"; the 19 cases with no gap, fed as events, gave version
+1's run; the gap cases as V4 says (packet_lost and charging no alert; link_down, lead_off_while_down and restart
+check_patch at 110.0 s, cause bluetooth; lead_off check_patch at 107.5 s, cause patch); the decision layer's calls
+replayed gave every alert back in 26 of 26; app_reference_golden_v2.json 8.9 MB, decision_golden_v2.json 1.7 MB; no
+sample past the int16 limits. The new real cases' alerts, as they came (nothing was expected of them, as of version
+1's): cinc/t106s (true extreme tachycardia) AF/AFL at 75.0 s; cinc/v131l (true ventricular tachycardia) none in its
+300 s; cinc/f450s (true ventricular flutter or fibrillation) small_signal at 40.0 s, pause at 40.0 s, asystole at
+47.5 s, profound_bradycardia at 72.5 and 127.5 s, VF/VT at 290.0 s. The file checks the port against the reference,
+not these alerts: why the two named alarms got no alert of their kind is a question for the evaluations.
 """
 
 from __future__ import annotations
