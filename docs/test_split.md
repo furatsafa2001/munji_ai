@@ -1,8 +1,9 @@
 # The held-out test split: how it is kept closed
 
-Status (15 December 2026): **one guard, in the code every script reads data through** (`munji_ai/data/test_guard.py`,
-commit 9d4655b). The test records scripts read before it existed are listed below and in
-`munji_ai/data/test_seen.json`; what the final test does with them is the team's decision (the last section).
+Status (15 December 2026; the "possible" list closed on 16 December): **one guard, in the code every script reads
+data through** (`munji_ai/data/test_guard.py`, commit 9d4655b). The test records scripts read before it existed are
+listed below and in `munji_ai/data/test_seen.json`; what the final test does with them is the team's decision (the
+last section).
 
 ## What the test split is
 
@@ -117,17 +118,18 @@ whether anything else rested on a test record is open (the review's item 25).
 - Tremor subjects 8 and 5 (`tremor_bank.TEST_SUBJECTS`): `experiments/tremor_stress.py`, by design (run 4, 32.4
   alerts per 24 h at 6 dB). A later tremor result on them is not a first look.
 
-### Possible: nothing in the repo says whether they were read
+### Possible: none left (16 December 2026)
 
-Closed by the guard since 9d4655b. Whoever ran these says whether they ran them on the test split; until then,
-they count as not read.
+Until 16 December this held scripts that could have read the test split with nothing in the repo to say whether
+they did: `eval/eval_rules_holter.py` (any test record with `--splits test`, which needed no `--allow-test`), and
+`experiments/fragment_check.py`, `fragment_external.py`, `doctor_vt_check.py`, `shock_alarm_look.py` and
+`rate_alert_why.py` (CUDB cu01 and cu18, VFDB 418, 421, 425 and 612: a guard that let everything through when it
+failed, or a `--records` list with no split check). The command histories show none of them read a test record; they
+are now under "Checked: not read", with what did run.
 
-| Script | What it could read |
-|---|---|
-| `eval/eval_rules_holter.py` | any test record with `--splits test`, which needed no `--allow-test` |
-| `experiments/fragment_check.py`, `fragment_external.py`, `doctor_vt_check.py`, `shock_alarm_look.py`, `rate_alert_why.py` | CUDB cu01 and cu18, VFDB 418, 421, 425 and 612 (every test record of the two): a guard that let everything through when it failed, or a `--records` list with no split check |
+### Labels only
 
-Labels only: `tests/test_rhythm_tokens.py` and `tests/test_beat_data.py` read the rhythm labels of every downloaded
+`tests/test_rhythm_tokens.py` and `tests/test_beat_data.py` read the rhythm labels of every downloaded
 record and the INCART headers, to check the label map and the patient table; they give no score.
 
 ### Checked: not read
@@ -142,6 +144,13 @@ record and the INCART headers, to check the label map and the patient table; the
 - The gate and beat model work of 11 to 15 December (`merge_runs_eval`, `small_beat_probs`, `prob_search_eval`,
   `gate_norm_comparator`, `raw_golden`): validation only, each says so in its output.
 - The VFDB records the tests read for real (426, 607) and NSRDB: no test records among them.
+- The scripts that were "possible" until 16 December: `eval_rules_holter.py --splits test`, `fragment_check.py` and
+  `fragment_external.py` never ran. `doctor_vt_check.py`, `shock_alarm_look.py` and `rate_alert_why.py` ran with
+  their default records only, none of them test: LTAFDB 204 and 206 (train); NSRDB 19140 and 16786 (train) and 16420
+  (val); and the new patients of `rate_gate_eval`, drawn from train and val with the split file. Evidence: their
+  author's command history (2,395 lines; the project's first command is on line 13), and the other author's history
+  above, which holds no test run of them. The splits are `split_of`'s, from the names alone, no data opened (checked
+  again on 16 December 2026).
 
 ### Open
 

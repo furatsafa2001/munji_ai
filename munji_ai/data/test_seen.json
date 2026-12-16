@@ -1,6 +1,7 @@
 {
-  "about": "Records of MUNJI's held-out test split read before the guard (munji_ai/data/test_guard.py, 9d4655b, 15 December 2026). kind 'read': a result in the repo, or the command history of whoever ran it, shows a script ran on them. 'possible': a script could have read them and no result says whether it did. 'labels': only their labels or headers were read, for a check that gives no score. 'experiment': an experiment's own held-out part, not MUNJI's final test. docs/test_split.md gives what each read gave and what the final test does with them (the team's decision). Worked out from the split code and the repo alone: no data was opened.",
+  "about": "Records of MUNJI's held-out test split read before the guard (munji_ai/data/test_guard.py, 9d4655b, 15 December 2026). kind 'read': a result in the repo, or the command history of whoever ran it, shows a script ran on them. 'possible': a script could have read them and no result says whether it did (none left since 16 December 2026: the command histories show those scripts did not read the test split; docs/test_split.md, Checked: not read). 'labels': only their labels or headers were read, for a check that gives no score. 'experiment': an experiment's own held-out part, not MUNJI's final test. docs/test_split.md gives what each read gave and what the final test does with them (the team's decision). Worked out from the split code and the repo alone: no data was opened.",
   "written": "2026-12-15",
+  "updated": "2026-12-16",
   "entries": [
     {
       "kind": "read",
@@ -173,38 +174,6 @@
       "by": "experiments/tremor_stress.py (run 4, 29 November 2026)",
       "evidence": "docs/tremor_stress.md: held-out tremor subjects 8 and 5; 32.4 alerts per 24 h at 6 dB",
       "gave": "by design; a later tremor result on 8 and 5 is not a first look"
-    },
-    {
-      "kind": "possible",
-      "dataset": "cudb",
-      "records": [
-        "cu01",
-        "cu18"
-      ],
-      "by": "experiments/fragment_check.py, fragment_external.py, doctor_vt_check.py, shock_alarm_look.py, rate_alert_why.py (a guard that let everything through when it failed, or a --records list with no split check)",
-      "evidence": "none in the repo",
-      "gave": "unknown"
-    },
-    {
-      "kind": "possible",
-      "dataset": "vfdb",
-      "records": [
-        "418",
-        "421",
-        "425",
-        "612"
-      ],
-      "by": "the same five scripts",
-      "evidence": "none in the repo",
-      "gave": "unknown"
-    },
-    {
-      "kind": "possible",
-      "dataset": "holter",
-      "split": "any test record, with --splits test",
-      "by": "munji_ai/eval/eval_rules_holter.py (no --allow-test needed until 9d4655b)",
-      "evidence": "none in the repo",
-      "gave": "unknown"
     },
     {
       "kind": "labels",

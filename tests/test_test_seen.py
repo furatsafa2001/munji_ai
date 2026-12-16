@@ -13,6 +13,11 @@ Expected (written 15 December 2026, before the first run)
                   the possible CUDB and VFDB records are every test record of those two
     loader        seen_before() gives the read records as (dataset, record), QTDB by its sources, nothing that is not
                   test; an unknown kind is refused
+
+Changed 16 December 2026 (expected written before the run): the 'possible' entries (CUDB, VFDB, the Holter
+evaluation) are gone, because the command histories show those scripts never read the test split
+(docs/test_split.md, Checked: not read). So: no 'possible' entry is left, asking seen_before() for 'possible' too gives
+the same 52 records, and every other check above is unchanged.
 """
 
 import json
@@ -42,7 +47,6 @@ QTDB = {
            "e0203 e0210 e0211 e0303 e0405 e0406 e0409 e0411 e0509 e0603 e0604 e0606 e0607 e0609 e0612 e0704",
 }
 QTDB_OTHERS = 24 + 4
-VFDB = ("418 419 420 421 422 423 424 425 426 427 428 429 430 602 605 607 609 610 611 612 614 615").split()
 SVDB = [str(n) for n in [*range(800, 813), *range(820, 830), *range(840, 895)]]       # its 78 records
 
 
@@ -107,11 +111,8 @@ def main() -> int:
           e.get("sources", {}).get("mitdb") == test_of("mitdb", mit) and len(test_of("mitdb", mit)) == 21
           and len(SVDB) == 78 and e.get("sources", {}).get("svdb") == test_of("svdb", SVDB),
           f"MITDB {len(test_of('mitdb', mit))}, SVDB {test_of('svdb', SVDB)}")
-    cu = [f"cu{n:02d}" for n in range(1, 36)]
-    check("CUDB: possibly read, every test record", entry(entries, "possible", "cudb").get("records")
-          == test_of("cudb", cu), test_of("cudb", cu))
-    check("VFDB: possibly read, every test record", entry(entries, "possible", "vfdb").get("records")
-          == test_of("vfdb", VFDB), test_of("vfdb", VFDB))
+    possible = [e["dataset"] for e in entries if e["kind"] == "possible"]
+    check("no 'possible' entry left (closed 16 December 2026)", not possible, possible)
 
     print("\nseen_before()")
     seen = G.seen_before()
@@ -120,8 +121,7 @@ def main() -> int:
     check("52 records: STDB 7, INCART 10, MITDB 21, SVDB 10, EDB 3, CUDB 1 (QTDB's sources among them)",
           len(seen) == 7 + 10 + 21 + 10 + 3 + 1, len(seen))
     check("every one of them a test record", all(S.split_of(d, n) == "test" for d, n in seen))
-    check("possible ones on request only", ("vfdb", "418") not in seen and ("vfdb", "418") in G.seen_before(
-        ("read", "possible")))
+    check("asking for 'possible' too gives the same records", G.seen_before(("read", "possible")) == seen)
     try:
         G.seen_before(("tested",))
         check("an unknown kind refused", False)
