@@ -175,9 +175,11 @@ recommendation it replaces (which kept MITDB DS2 in the primary result):
    (`seen_before()` gives the ones to leave out); a second one on every test record, with beside it which of its
    records were read before and how (the tables above).
 2. **"Held out" names only a result on records never read.** VTaC: no held-out result (as already decided).
-3. **The beat model.** Its public test data was read: MITDB DS2 and SVDB's test records whole, and the Icentia11k
-   test patients the October cache held, which the repo does not record, so Icentia11k's test patients go in its
-   second number only; INCART's 4 test patients too. Its primary number may be small or absent, and its result says
-   so. Its clean test is the patch's own recordings once there are some, labelled by a physician: there are none
-   while MUNJI is in development, so they are not a condition of the final test on the public split.
+3. **The beat model.** Part of its public test data was read: MITDB DS2 and SVDB's test records whole, the
+   Icentia11k test patients the October cache held (which the repo does not record, so Icentia11k's test patients go
+   in its second number only), and INCART's 4 test patients. LTAFDB's test records were not: LTAFDB joined the
+   beat stage in November 2026, after the October read, and nothing listed above read them (its beat labels were
+   manually reviewed, registry.py). So its primary number comes from LTAFDB's test records. A test on the patch's
+   own recordings, labelled by a physician, comes once there are some: there are none while MUNJI is in
+   development, so it is not a condition of the final test on the public split.
 4. LUDB and tremor subjects 8 and 5 are not the final test; a result on them says it is not a first look.
