@@ -40,6 +40,10 @@ Result (16 December 2026, run on a team Mac at 72d2c72; v131l_strip.png is not i
   rules could confirm anything, is dropped: the run had ended before 300 s. For the limits table: a true run can be
   hardly seen on the one lead read (this V is not the patch's CM5, so what CM5 would show is not known).
 
+Fixed (16 December 2026, evening): the picture shows --start to --end only. Before, the alarm's line at 300 s
+was drawn in any window and stretched the axis to it, so a window before 300 s came out squeezed (t106s, 55 to
+75 s); the line is now drawn only when the window holds 300 s.
+
 Reads the record and the golden file; writes the picture (--out). Seconds.
 """
 
@@ -114,7 +118,8 @@ def draw(stem: str, model: list, comp: list, start: float, end: float, out: Path
         is_ecg = names[k].upper() in E.ECG_NAMES
         label = f"{names[k]} ({units[k]})" + ("  <- the lead we read" if k == read else "")
         ax.set_ylabel(label, rotation=0, ha="right", va="center", fontsize=9)
-        ax.axvline(ALARM_S, color="#A32D2D", lw=0.8)
+        if start <= ALARM_S <= end:                       # the alarm only when the window holds it
+            ax.axvline(ALARM_S, color="#A32D2D", lw=0.8)
         if is_ecg:
             ax.set_xticks(np.arange(np.ceil(start / 0.2) * 0.2, end, 0.2), minor=True)
             lo, hi = np.nanmin(y), np.nanmax(y)
@@ -137,7 +142,9 @@ def draw(stem: str, model: list, comp: list, start: float, end: float, out: Path
                 if start <= bt <= end:
                     ax.plot(bt, lo - pad, marker="x" if unlike else "|", color="#A32D2D" if unlike else "#5E5E5E",
                             ms=6, mew=1.0)
-    axes[-1].set_xlabel("seconds from the record's start (the alarm at 300 s, the red line)")
+    axes[0].set_xlim(start, end)                          # the axes share x: the window, whatever is drawn
+    axes[-1].set_xlabel("seconds from the record's start"
+                        + (" (the alarm at 300 s, the red line)" if start <= ALARM_S <= end else ""))
     axes[0].set_title(title + "\nOn the lead we read: our beat model's beats above it (N, A = PAC, P = PVC; usable "
                       "windows only);\nthe detector's beats the comparator judged below it (| alike, x unlike)",
                       fontsize=10, loc="left")
@@ -145,6 +152,7 @@ def draw(stem: str, model: list, comp: list, start: float, end: float, out: Path
     fig.savefig(out, dpi=150)
     plt.close(fig)
     return {"channels": names, "read": names[read] if read is not None else None, "fs": fs,
+            "xlim": tuple(float(v) for v in axes[0].get_xlim()),
             "beat_model": [(round(b, 3), c) for b, c in model if start <= b <= end],
             "comparator": [(round(b, 3), u) for b, u in comp if start <= b <= end]}
 
@@ -168,7 +176,8 @@ def main(argv=None) -> int:
     model, comp = our_beats(a.golden, f"cinc/{a.record}")
     out = a.out or Path(f"{a.record}_strip.png")
     got = draw(stem, model, comp, a.start, a.end, out, f"cinc/{a.record}: {comments}")
-    print(f"channels: {', '.join(got['channels'])}; the lead we read: {got['read']}; {got['fs']:.0f} Hz")
+    print(f"channels: {', '.join(got['channels'])}; the lead we read: {got['read']}; {got['fs']:.0f} Hz; "
+          f"drawn {got['xlim'][0]:g} to {got['xlim'][1]:g} s")
     print("our beat model's beats (t, class):", got["beat_model"])
     print("the detector's beats the comparator judged (t, unlike):", got["comparator"])
     print(f"wrote {out}")

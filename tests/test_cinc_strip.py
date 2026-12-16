@@ -5,6 +5,8 @@
 Expected (written 16 December 2026, before the first run): a made-up 330 s record (II, V, ABP) and a golden case
 with two beats in 280 to 310 s: main exits 0, writes the picture, says it read V (eval_rules_challenge2015's
 pick) and prints both beats; a record that is not there: main exits 1.
+Added 16 December 2026, evening (expected before the run): a window before the alarm (55 to 75 s) is drawn from 55 to
+75 s, not stretched to the alarm at 300 s.
 """
 
 import contextlib
@@ -54,6 +56,14 @@ def main() -> int:
           f"exit {code}")
     check("it read V", "the lead we read: V;" in said, said.splitlines()[0] if said else "")
     check("both beats printed", "(290.0, 'N')" in said and "(291.0, 'PVC')" in said)
+    check("drawn over 280 to 310 s", "drawn 280 to 310 s" in said, said.splitlines()[0] if said else "")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = X.main(["--record", "v999l", "--cinc-dir", str(tmp), "--golden", str(golden), "--out", str(out),
+                       "--start", "55", "--end", "75"])
+    said = buf.getvalue()
+    check("a window before the alarm: drawn 55 to 75 s, not stretched to 300 s",
+          code == 0 and "drawn 55 to 75 s" in said, said.splitlines()[0] if said else "")
     with contextlib.redirect_stdout(io.StringIO()):
         code = X.main(["--record", "nope", "--cinc-dir", str(tmp), "--golden", str(golden)])
     check("a record not there: 1", code == 1)
