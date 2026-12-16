@@ -86,7 +86,7 @@ after it; it reads no data.
 ## Read before the guard
 
 Worked out from the split code (`splits.split_of`) and the repo alone, no data opened: which records each script that
-reads data could reach, and which results in the repo (`docs/`, the `*.txt` logs, docstrings) show it ran on them.
+reads data could reach, and which results in the repo (`docs/`, the `logs/*.txt` logs, docstrings) show it ran on them.
 An inventory written by the team on 15 December, apart from this one, came to the same records; the command history
 of the beat and quality tools' author added the one run below that left nothing in the repo.
 `tests/test_test_seen.py` checks the list against the split code: every record listed is a test record, and where a
@@ -96,7 +96,7 @@ script read a whole dataset, every test record of it is listed. `test_guard.seen
 
 | Data | Test records | Read by | Evidence | What it gave |
 |---|---|---|---|---|
-| STDB | 300, 303, 307, 309, 314, 324, 327: all 7 of its test records | `experiments/fast_narrow_exercise.py` | `ex_off.txt`, `ex_on.txt`: 28 recordings, 13.5 h; stdb 309 in the table | the SVT rule's wrong labels on sinus tachycardia in exercise. STDB is ShockableNet's data |
+| STDB | 300, 303, 307, 309, 314, 324, 327: all 7 of its test records | `experiments/fast_narrow_exercise.py` | `logs/ex_off.txt`, `logs/ex_on.txt`: 28 recordings, 13.5 h; stdb 309 in the table | the SVT rule's wrong labels on sinus tachycardia in exercise. STDB is ShockableNet's data |
 | INCART | patients 5 (I09, I10, I11), 13 (I27, I28), 15 (I33, I34), 28 (I65, I66, I67): all 4 of its test patients | `experiments/delineator_gate_b.py` | `docs/delineator.md`: 75 records from 32 patients | gate B, which failed; the delineator was not adopted. INCART is the beat model's data |
 | QTDB excerpts of test records (15 min each) | MITDB DS2 sel100, 103, 117, 123, 213, 221, 231, 232, 233 (9 of DS2's 21); STDB sel307; SVDB sel847, sel871; EDB sele0121, sele0129, sele0136 | `eval/eval_qrs_width_qtdb.py`, `experiments/qrs_delineation.py`, `experiments/delineator_gate.py` | `docs/delineator.md`: QTDB -50 +/- 35 ms (QRS width), +5.9 +/- 19.6 ms (the delineator) | QRS width against cardiologists' marks, which failed and was not adopted. The excerpts are from QTDB's table 2 (physionet.org/files/qtdb/1.0.0/doc/node4.html) |
 | CUDB | cu01 | `tests/test_beat_match.py`, `tests/test_fast_narrow_tracker.py` (cu02 since 9d4655b) | `docs/fast_narrow_rhythm.md:259`; the tests read it when it was on disk | two code paths compared on it, no performance number |

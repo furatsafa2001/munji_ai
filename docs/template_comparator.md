@@ -336,10 +336,10 @@ alert rule run as the app runs it. Bar C was fixed before it was run.
 python -m munji_ai.data.template_pairs --workers 4 --caps V=600 N=600 S=200   # optional: more beats per patient
 python -m munji_ai.data.vtac_pairs                                            # only for --vtac
 python tests/test_template_comparator.py
-python -m munji_ai.train.train_template_comparator > comparator_train.txt     # bar A; exit 0 pass, 2 fail
-python experiments/comparator_timing.py > comparator_timing.txt              # tried: timing for lone beats
-python experiments/template_comparator_vt.py > comparator_vt.txt              # bar B
-python experiments/comparator_alert.py > comparator_alert.txt                 # bar C
+python -m munji_ai.train.train_template_comparator > logs/comparator_train.txt     # bar A; exit 0 pass, 2 fail
+python experiments/comparator_timing.py > logs/comparator_timing.txt              # tried: timing for lone beats
+python experiments/template_comparator_vt.py > logs/comparator_vt.txt              # bar B
+python experiments/comparator_alert.py > logs/comparator_alert.txt                 # bar C
 ```
 To look at the failures: `template_comparator_vt.py --plot 12` draws the 12
 runs caught least (`bar_b_lowest.png`); `comparator_alert.py --look` also runs

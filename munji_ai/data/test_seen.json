@@ -16,7 +16,7 @@
         "327"
       ],
       "by": "experiments/fast_narrow_exercise.py",
-      "evidence": "ex_off.txt, ex_on.txt: 28 recordings, 13.5 h; stdb 309 in the results table",
+      "evidence": "logs/ex_off.txt, logs/ex_on.txt: 28 recordings, 13.5 h; stdb 309 in the results table",
       "gave": "the SVT rule's wrong labels on sinus tachycardia in exercise; every STDB test record (ShockableNet's data)"
     },
     {

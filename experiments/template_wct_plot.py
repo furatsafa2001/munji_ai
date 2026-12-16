@@ -5,7 +5,7 @@
     python experiments/template_wct_plot.py --min-dur 0       # the short ones too
     python experiments/template_wct_plot.py --cal strict      # the first run's calibration
 
-Writes one PDF (template_wct_plots.pdf), one page per episode:
+Writes one PDF (logs/template_wct_plots.pdf), one page per episode:
 
     two strips   8 s early in the episode and 8 s in its middle. Red marks:
                  the beats the detector found (the stream template_wct.py
@@ -184,7 +184,7 @@ def main(argv=None) -> int:
     ap.add_argument("--min-dur", type=float, default=C.VT_SUSTAINED_SEC, help="shortest episode drawn (s)")
     ap.add_argument("--raw", type=Path, default=C.RAW_DIR)
     ap.add_argument("--max-records", type=int, default=0, help="per set (0 = all)")
-    ap.add_argument("--out", type=Path, default=Path("template_wct_plots.pdf"))
+    ap.add_argument("--out", type=Path, default=Path("logs/template_wct_plots.pdf"))
     ap.add_argument("--cal", choices=tw.CALS, default="dominant", help="template calibration")
     a = ap.parse_args(argv)
 

@@ -1,4 +1,4 @@
-"""Checks the false-alarm-rate evaluation added by fix_false_alarm_rate.py.
+"""Checks the false-alarm-rate evaluation added by archive/fix_false_alarm_rate.py.
 
 Builds a tiny fake world in a temporary folder: two short WFDB recordings,
 a matching cache and out-of-fold file, and untrained fold models. Nothing

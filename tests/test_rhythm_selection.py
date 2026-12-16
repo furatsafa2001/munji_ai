@@ -1,4 +1,4 @@
-"""Checks the RhythmNet selection metric fixed by fix_rhythm_selection.py.
+"""Checks the RhythmNet selection metric fixed by archive/fix_rhythm_selection.py.
 
     python tests/test_rhythm_selection.py
 """

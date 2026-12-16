@@ -1,4 +1,4 @@
-"""Checks the focal term added to RhythmLoss by fix_rhythm_focal_loss.py.
+"""Checks the focal term added to RhythmLoss by archive/fix_rhythm_focal_loss.py.
 
 No data and no training. Every check uses hand-built logits, so a failure
 points at the loss and nothing else.

@@ -1,4 +1,4 @@
-"""Checks the final-training changes made by fix_final_training.py.
+"""Checks the final-training changes made by archive/fix_final_training.py.
 
 Tiny fake caches, a fake noise bank and fake extra negatives in a temporary
 folder, a couple of epochs on CPU. Nothing in the repo is read or written.

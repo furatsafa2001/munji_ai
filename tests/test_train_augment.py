@@ -1,4 +1,4 @@
-"""Checks the training augmentation added by fix_train_augmentation.py.
+"""Checks the training augmentation added by archive/fix_train_augmentation.py.
 
 Synthetic signals and a synthetic noise bank only: no PhysioNet, no GPU.
 The last block runs cross_validate end to end on a tiny fake cache.
