@@ -212,6 +212,10 @@ missing runs no model and is still sent, as the last column says.
   pauses not checked, sends a little more overall: 79.85 against 76.54; ours,
   `experiments/beat_check_alike_eval.py`, `docs/beat_check_pause.md`), against
   79.85 on all 300. The small-signal notices ask the patient to move the patch.
+- Bradycardia during sleep is not told apart from a dangerous one: the patch
+  has no motion sensor, so a slow rate in sleep alerts as at any other time
+  (the client's item 9; a known limit by the team's decision, 16 December
+  2026).
 - Bradycardia in a heart block is not measured: if the beat model counts P
   waves as beats, the bradycardia check can withhold a real one (seen only
   with a stand-in model; `docs/beat_check_pause.md`, Limits).

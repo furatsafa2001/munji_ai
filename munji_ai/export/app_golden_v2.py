@@ -59,6 +59,9 @@ decision; decision/decision_layer.py, CHECK_PATCH_AUDIENCE). Expected, written b
 and both files the same as at f1bb995 but for the audience of each check_patch alert (null before), in the first
 file's alerts and in the decision layer's file's returns: synthetic/lead_off, gap/link_down, gap/lead_off,
 gap/lead_off_while_down and gap/restart, one each.
+Result (16 December 2026, a Mac, 78 s, 7bca52d): V1 to V7 as expected, every case's alerts as before. Against
+73e82fb, field by field: app_reference_golden_v2.json and decision_golden_v2.json each differ in 5 values, the
+audience of those 5 check_patch alerts (null -> patient_and_caregiver), and in nothing else. As expected.
 
 How a port is checked: as version 1 (app_golden.compare and its tolerances), with the gaps and measurements
 compared exactly and every field of an alert but t and `at` compared exactly.
