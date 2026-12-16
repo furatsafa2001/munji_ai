@@ -1,33 +1,54 @@
 # MUNJI alerts: the client's list and what the app sends
 
-Status (29 November 2026; who is told, the profound bradycardia strip and the
-ectopy examples, 13 December 2026): every item of the client's list (MUNJI AI
+Status (29 November 2026; the profound bradycardia strip and the ectopy
+examples, 13 December 2026; who is told, the client's flow, 16 December 2026):
+every item of the client's list (MUNJI AI
 Abnormalities, CM5) is handled in `munji_ai/decision/decision_layer.py`;
 `tests/test_decision_layer.py` checks each rule and is the case list the Dart
 port must reproduce, with `tests/test_alert_routing.py` for the 13 December
 changes. No alert needs anything typed in by the patient or a doctor.
 
-Severity: **critical** is the emergency alert (VT, VF, asystole, profound
-bradycardia); **warning** is sent at once to the patient; **report** goes only
-to the doctor's report. VF/VT, WCT, asystole, profound bradycardia and SVT
+Severity: **critical** is the very urgent tier (VF/VT, WCT, asystole, profound
+bradycardia); **warning** is the urgent tier, where the patient is asked first
+(below); **report** goes only to the doctor's report. VF/VT, WCT, asystole, profound bradycardia and SVT
 alerts ask the app to keep the ECG from 30 s before to 30 s after.
 
-Who is told (the client's choice, 13 December 2026): every alert reaches the
-patient and is listed in the caregiver's app. The caregiver is notified too
-(push and SMS) for every alert except two warnings, **pause** and **sustained
-bradycardia** (below 40 held 30 s), which the caregiver only sees in the app;
-the patient's notification of those two adds: "If you feel dizzy or faint,
-call your doctor or emergency services." Each alert carries this as evidence:
-`caregiver` (`notify` or `in_app`) and, for those two, `advice: symptoms`.
-Why: in the ISHNE-HRS 2017 consensus's example of notification criteria for
-ambulatory telemetry (Table 6; doi 10.1111/anec.12447) only prolonged asystole
-and sustained regular wide-complex tachycardia of 160 bpm or more are
-emergencies, pauses of 4 s or more and symptomatic bradycardia of 30 bpm or
-less go to the physician within 24 h, and the consensus recommends that each
-practice set its own criteria. Those services have a technician review each
-event; MUNJI has none, and most of its false rate alerts are pauses, asystole
-and slow rates. The emergencies still notify the caregiver at once, and an
-escalation (pause to asystole, sustained to profound bradycardia) does too.
+Who is told: the client's flow (the flowchart agreed with the client; in the
+code since 16 December 2026, `config.py`, `ASK_PATIENT_FIRST`). Every cardiac
+alert reaches the patient's phone with a symptom question and is listed in the
+caregiver's app. Each carries the route as evidence, `caregiver`, and
+`advice: symptoms`; the app runs the route:
+
+| Tier | Alerts | `caregiver` | What the app does |
+|---|---|---|---|
+| Very urgent (critical) | VF/VT, WCT, asystole, profound bradycardia; an escalation within an episode | `now` | an SMS and a call to the caregivers at once, with the instructions; the patient's alarm and symptom question at the same time |
+| Urgent (warning) | pause, sustained bradycardia (below 40), sustained tachycardia (180 or more), AF/AFL, SVT (`fast_narrow`) | `ask_patient_first` | the patient is asked first and has 30 s to answer (`SYMPTOM_REPLY_WAIT_SEC`). Fine: a light notification to the caregiver (the readings are not as usual, the patient says they are fine, please check on them). Symptoms or no answer: an SMS and a call to the caregivers |
+| Report | the rate tiers, ectopy, QRS width | none | the doctor's report only |
+
+Once the caregivers are called, each is asked after 1 minute whether they called
+the ambulance (`CAREGIVER_CHECK_AFTER_SEC`): no or no answer, an SMS asks them
+to call 997; yes or on the way, the instructions, and asked again after 5
+minutes (`CAREGIVER_RECHECK_SEC`). What happens when no caregiver answers is the
+client's to decide (their item 6). Any alert kind not in the urgent list goes
+`now`. Device notices (`check_patch`, `poor_signal`, `small_signal`,
+`small_signal_persistent`) name their own `audience` instead.
+
+Why: the urgent tier holds the kinds of the ARIC ECG patch study's alert list
+(bradycardia below 40, narrow QRS tachycardia over 180, AF/AFL over 180 or
+under 40, each held), with MUNJI's own thresholds and holds, and ARIC has a
+reviewer confirm each. In the ISHNE-HRS 2017 consensus's example of
+notification criteria for ambulatory telemetry (Table 6; doi
+10.1111/anec.12447) only prolonged asystole and sustained regular wide-complex
+tachycardia of 160 bpm or more are emergencies, and the consensus recommends
+that each practice set its own criteria. Those services have a technician
+review each event; MUNJI has none, so on the urgent tier the patient's answer
+stands in for it. Most of MUNJI's false rate alerts are pauses, asystole and
+slow rates, and most of the false tachycardia alerts come from patients with a
+small QRS (`config.py`). SVT is not on the client's flowchart: the team put it
+with the urgent tier (16 December 2026), a narrow fast rhythm like sustained
+tachycardia; an SVT in a patient whose own beat is wide is sent as WCT. The
+flowchart's bradycardia during sleep (the client's item 9) is not done: the
+patch cannot tell sleep from waking.
 
 ## The list, item by item
 
@@ -37,12 +58,12 @@ escalation (pause to asystole, sustained to profound bradycardia) does too.
 | Suspected AV block | not named; a slow rate alerts (below) | - | - | out of scope, agreed with the client |
 | Normal sinus rhythm | the patient's baseline and patch-on template | - | rhythm model, template | |
 | Sinus bradycardia / tachycardia | rate tiers in the report | report | rate engine | `docs/rules_engine.md` |
-| Extreme bradycardia (below 30) | below 40 held 30 s: warning (caregiver in app, symptom advice); 30 or less held 30 s: critical, with its ECG kept | warning / critical | rate engine | ARIC; MCOT; ISHNE-HRS 2017 (who is told) |
-| Extreme tachycardia (above 180) | 180 or more held 30 s | warning | rate engine | MCOT; ARIC |
-| Sinus pause / long pause (over 3 s) | no beat for more than 3 s (caregiver in app, symptom advice) | warning | rate engine | MCOT; 2018 ACC/AHA/HRS; ISHNE-HRS 2017 (who is told) |
+| Extreme bradycardia (below 30) | below 40 held 30 s: warning (the patient asked first); 30 or less held 30 s: critical (the caregivers called now), with its ECG kept | warning / critical | rate engine | ARIC; MCOT; ISHNE-HRS 2017 (who is told) |
+| Extreme tachycardia (above 180) | 180 or more held 30 s (the patient asked first) | warning | rate engine | MCOT; ARIC; the client's flow (who is told) |
+| Sinus pause / long pause (over 3 s) | no beat for more than 3 s (the patient asked first) | warning | rate engine | MCOT; 2018 ACC/AHA/HRS; ISHNE-HRS 2017 (who is told) |
 | Asystole | no beat for more than 6 s, leads known to be on | critical | rate engine | MCOT; 2018 ESC syncope |
-| AF, suspected atrial flutter | "AF/AFL" after 4 of 6 windows, at most once a day; AF burden in the report | warning | rhythm model | `docs/model_card_rhythm_en.md` |
-| SVT | "fast_narrow": a sudden fast regular rhythm with the patient's own beat shape | warning | fast narrow tracker | `docs/fast_narrow_rhythm.md` |
+| AF, suspected atrial flutter | "AF/AFL" after 4 of 6 windows, at most once a day (the patient asked first); AF burden in the report | warning | rhythm model | `docs/model_card_rhythm_en.md` |
+| SVT | "fast_narrow": a sudden fast regular rhythm with the patient's own beat shape (the patient asked first) | warning | fast narrow tracker | `docs/fast_narrow_rhythm.md` |
 | SVT in a patient whose own beat is wide | sent as "WCT, possible VT" | critical | tracker + wide-baseline model | `docs/wide_baseline.md` |
 | VT, fast | "VF/VT" after 4 of 6 windows (an own-beat check against tremor is off: the first version failed its safety bar; the second, the notch sign, waits for its bars) | critical | ShockableNet | `docs/model_card_shockable_en.md`, `docs/own_beat_check.md`, `docs/notch_sign.md` |
 | VT, slower (about 100 to 150 bpm) | "WCT, possible VT": over 100 bpm, 80% of beats unlike the patient's own, held 30 s | critical | template comparator | `docs/template_comparator.md` |

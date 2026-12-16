@@ -1,5 +1,11 @@
 """Who is told, the profound bradycardia strip, the ectopy example strips and the analysis time (the client's and the
-team's choices, 13 December 2026; munji_ai/decision/decision_layer.py, docs/alerts.md). The Dart port must match.
+team's choices, 13 December 2026; who is told: the client's flow, 16 December 2026; munji_ai/decision/decision_layer.py,
+docs/alerts.md). The Dart port must match.
+
+Who is told, expected (written 16 December 2026, before the run): every cardiac alert carries advice "symptoms";
+pause, sustained bradycardia, sustained tachycardia, AF/AFL and SVT (fast_narrow) carry caregiver
+"ask_patient_first"; asystole, profound bradycardia, VF/VT and WCT carry "now"; an escalation within an episode is
+"now" the moment it comes; device notices carry neither field.
 
     python tests/test_alert_routing.py
 """
@@ -66,53 +72,69 @@ ECTOPY = [("N", 75, 20), ("PVC", 75, 1), ("N", 75, 10),                 # an iso
 def main() -> int:
     print("\nWho is told\n")
     dl, out = one("pause", "warning", 4.0)
-    check("pause: a warning; the caregiver sees it in the app only; the patient gets the symptom advice; no strip",
-          routes(out) == [("pause", "warning", "in_app", "symptoms")] and dl.take_recording_requests() == [],
+    check("pause: a warning; the patient asked first, with the symptom question; no strip",
+          routes(out) == [("pause", "warning", "ask_patient_first", "symptoms")] and dl.take_recording_requests() == [],
           str(routes(out)))
     dl, out = one("sustained_bradycardia", "critical", 38)
     check("sustained bradycardia (below 40 held 30 s): the same",
-          routes(out) == [("sustained_bradycardia", "warning", "in_app", "symptoms")]
+          routes(out) == [("sustained_bradycardia", "warning", "ask_patient_first", "symptoms")]
           and dl.take_recording_requests() == [], str(routes(out)))
     dl, out = one("profound_bradycardia", "critical", 28)
     req = dl.take_recording_requests()
-    check("profound bradycardia (30 or less held 30 s): critical, the caregiver notified, no advice",
-          routes(out) == [("profound_bradycardia", "critical", "notify", None)], str(routes(out)))
+    check("profound bradycardia (30 or less held 30 s): critical, the caregivers called now, the symptom question too",
+          routes(out) == [("profound_bradycardia", "critical", "now", "symptoms")], str(routes(out)))
     check("... and its ECG kept, 30 s before to 30 s after (13 Dec 2026)",
           [(r.reason, r.start, r.end) for r in req] == [("profound_bradycardia", 20.0, 80.0)]
           and out[0].evidence.get("save_ecg") == {"start": 20.0, "end": 80.0}, str(req))
     dl, out = one("asystole", "critical", 7.0)
-    check("asystole: critical, the caregiver notified, its ECG kept as before",
-          routes(out) == [("asystole", "critical", "notify", None)]
+    check("asystole: critical, the caregivers called now, its ECG kept as before",
+          routes(out) == [("asystole", "critical", "now", "symptoms")]
           and [r.reason for r in dl.take_recording_requests()] == ["asystole"], str(routes(out)))
     dl, out = one("sustained_tachycardia", "critical", 185)
-    check("sustained tachycardia (180 held 30 s): not in the client's question, the caregiver notified as before",
-          routes(out) == [("sustained_tachycardia", "warning", "notify", None)], str(routes(out)))
+    check("sustained tachycardia (180 held 30 s): urgent, the patient asked first (the client's flow)",
+          routes(out) == [("sustained_tachycardia", "warning", "ask_patient_first", "symptoms")], str(routes(out)))
 
     dl = DecisionLayer()
     a1 = dl.on_rate(50.0, rate(Finding("pause", "warning", 4.0)), lead_off=False)
     a2 = dl.on_rate(52.5, rate(Finding("asystole", "critical", 7.0)), lead_off=False)
-    check("a pause that becomes an asystole: the pause in the app, the asystole notified the moment it comes",
-          routes(a1) == [("pause", "warning", "in_app", "symptoms")]
-          and routes(a2) == [("asystole", "critical", "notify", None)], str(routes(a1 + a2)))
+    check("a pause that becomes an asystole: the patient asked about the pause, the caregivers called the moment the "
+          "asystole comes", routes(a1) == [("pause", "warning", "ask_patient_first", "symptoms")]
+          and routes(a2) == [("asystole", "critical", "now", "symptoms")], str(routes(a1 + a2)))
     dl = DecisionLayer()
     a1 = dl.on_rate(50.0, rate(Finding("sustained_bradycardia", "critical", 38)))
     a2 = dl.on_rate(52.5, rate(Finding("profound_bradycardia", "critical", 28)))
-    check("a slow rate that becomes profound: in the app, then notified with its ECG",
-          routes(a1) == [("sustained_bradycardia", "warning", "in_app", "symptoms")]
-          and routes(a2) == [("profound_bradycardia", "critical", "notify", None)]
+    check("a slow rate that becomes profound: the patient asked, then the caregivers called, with its ECG",
+          routes(a1) == [("sustained_bradycardia", "warning", "ask_patient_first", "symptoms")]
+          and routes(a2) == [("profound_bradycardia", "critical", "now", "symptoms")]
           and [r.reason for r in dl.take_recording_requests()] == ["profound_bradycardia"], str(routes(a1 + a2)))
 
     dl = DecisionLayer()
     out = []
     for i in range(6):
         out += dl.on_shockable(100 + i * 2.5, 0.9, rate())
-    check("VF/VT: the caregiver notified", [r[2] for r in routes(out)] == ["notify"], str(routes(out)))
+    check("VF/VT: the caregivers called now", [r[2:] for r in routes(out)] == [("now", "symptoms")], str(routes(out)))
     dl = DecisionLayer()
     out = []
     for i in range(6):
         out += dl.on_rhythm(100 + i * 15.0, (0.1, 0.9, 0.0), usable=True, lead_off=False)
-    check("AF/AFL: not in the client's question, the caregiver notified as before",
-          routes(out) == [("AF/AFL", "warning", "notify", None)], str(routes(out)))
+    check("AF/AFL: urgent, the patient asked first (the client's flow)",
+          routes(out) == [("AF/AFL", "warning", "ask_patient_first", "symptoms")], str(routes(out)))
+
+    class Ev:                                   # what the SVT tracker sends: kind, t, info
+        def __init__(self, kind, t, **info):
+            self.kind, self.t, self.info = kind, t, info
+
+    nums = {"bpm": 172.0, "onset_drop": 0.2, "rate_before": 80.0, "regular_ms": 8.0, "lorenz": float("nan"),
+            "share": 1.0}
+    dl = DecisionLayer()
+    out = dl.on_fast_narrow([Ev("template", 10.0), Ev("alert", 167.5, **nums)])
+    check("SVT (fast_narrow): urgent, the patient asked first (the team, 16 Dec 2026)",
+          routes(out) == [("fast_narrow", "warning", "ask_patient_first", "symptoms")], str(routes(out)))
+    dl = DecisionLayer()
+    dl.set_baseline(True, 0.9)
+    out = dl.on_fast_narrow([Ev("template", 10.0), Ev("alert", 167.5, **nums)])
+    check("SVT in a patient whose own beat is wide: sent as WCT, the caregivers called now",
+          routes(out) == [("WCT", "critical", "now", "symptoms")], str(routes(out)))
 
     dl = DecisionLayer()
     out = []
@@ -162,6 +184,10 @@ def main() -> int:
     feed(dl, stream([("N", 75, 20), ("PVC", 150, 100), ("N", 75, 20)], 1000.0))      # 39.6 s of PVCs
     check("a run of 30 s or more is the WCT alert's (its own 60 s strip), not an example",
           [q.reason for q in dl.take_recording_requests()] == ["WCT"], str(dl.report()["ectopy_examples"]))
+    wct = [a for a in dl.alerts if a.kind == "WCT"]
+    check("... and that WCT alert: the caregivers called now",
+          [(a.severity, a.evidence.get("caregiver"), a.evidence.get("advice")) for a in wct]
+          == [("critical", "now", "symptoms")], str([a.evidence for a in wct]))
 
     print("\nTime analysed, for the report\n")
     dl = DecisionLayer()
@@ -185,9 +211,13 @@ def main() -> int:
           "NSVT example (under 30 s, 2 s lead, seen up to a beat window later)",
           C.ECG_KEEP_MIN_SEC >= C.ECG_SAVE_BEFORE_SEC + C.BEAT_CHECK_MAX_WAIT_SEC
           and C.ECG_KEEP_MIN_SEC >= C.VT_SUSTAINED_SEC + C.EXAMPLE_STRIP_LEAD_SEC + C.WINDOW_SEC["beat"])
-    check("the in-app warnings are exactly the two the client chose, and get the advice",
-          tuple(C.CAREGIVER_IN_APP_ONLY) == ("pause", "sustained_bradycardia")
-          and tuple(C.SYMPTOM_ADVICE_KINDS) == ("pause", "sustained_bradycardia"))
+    check("the urgent tier asked first is the client's flow's four and SVT",
+          tuple(C.ASK_PATIENT_FIRST) == ("pause", "sustained_bradycardia", "sustained_tachycardia", "AF/AFL",
+                                         "fast_narrow"))
+    check("the flow's times: 30 s for the patient's answer, the caregiver asked after 1 min and again after 5 min",
+          (C.SYMPTOM_REPLY_WAIT_SEC, C.CAREGIVER_CHECK_AFTER_SEC, C.CAREGIVER_RECHECK_SEC) == (30.0, 60.0, 300.0))
+    check("the 13 December names are gone (one list, one meaning)",
+          not hasattr(C, "CAREGIVER_IN_APP_ONLY") and not hasattr(C, "SYMPTOM_ADVICE_KINDS"))
 
     print("\nALL CHECKS PASSED" if not FAILS else f"\nSOME CHECKS FAILED: {FAILS}")
     return 0 if not FAILS else 1

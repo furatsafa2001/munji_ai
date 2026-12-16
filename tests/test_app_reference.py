@@ -27,7 +27,7 @@ Expected (written 14 December 2026, before the first run; t is the window's time
     asystole   asystole, critical, delay 0, at the first window more than 6 s after the last beat (within one
                stride), at = t + 4; no pause alert; nothing else
     brady      sustained_bradycardia, warning, t 145 to 165, after the beat check (delay 10 to 17.5 s,
-               at = t + delay + 4), caregiver in_app, symptom advice; nothing else
+               at = t + delay + 4), caregiver ask_patient_first, symptom question; nothing else
     profound   profound_bradycardia, critical, t 140 to 170, ECG kept; a sustained_bradycardia before it allowed
     svt        fast_narrow, warning, t 160 to 180, at = t + 6.5 (decided one stride later); nothing else
     svt_jitter no alert; the tracker's report entry entered in the doctor's report (report()["fast_narrow"])
@@ -243,8 +243,9 @@ def main() -> int:
         d = a.evidence.get("delay_s")
         check("after the beat check: delay 10 to 17.5 s, at = t + delay + 4",
               d is not None and 10.0 <= d <= 17.5 and abs(a.at - (a.t + d + 4.0)) < 1e-6, f"delay {d}, at {a.at}")
-        check("caregiver in the app only, symptom advice",
-              a.evidence.get("caregiver") == "in_app" and a.evidence.get("advice") == "symptoms", str(a.evidence))
+        check("the patient asked first, with the symptom question",
+              a.evidence.get("caregiver") == "ask_patient_first" and a.evidence.get("advice") == "symptoms",
+              str(a.evidence))
     check("nothing else", not rest, str(kinds(ref)))
 
     print("profound")

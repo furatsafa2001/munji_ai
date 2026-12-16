@@ -599,31 +599,53 @@ NOTIFY_BRADY_URGENT_BPM = 40       # strictly below, held NOTIFY_SUSTAIN_SEC
 NOTIFY_BRADY_EMERGENT_BPM = 30     # at or below, held NOTIFY_SUSTAIN_SEC
 NOTIFY_TACHY_URGENT_BPM = 180      # at or above, held NOTIFY_SUSTAIN_SEC
 
-# Who is told (the client's choice, 13 December 2026). Every cardiac alert
-# reaches the patient's phone and is listed in the caregiver's app, and the
-# caregiver is notified too (push and SMS) for every one but these warnings,
-# which the caregiver only sees in the app (evidence "caregiver": "in_app"):
-CAREGIVER_IN_APP_ONLY = ("pause", "sustained_bradycardia")
-# The patient's notification of these adds the advice (evidence "advice":
-# "symptoms"; the app holds the text in each language): "If you feel dizzy or
-# faint, call your doctor or emergency services."
-SYMPTOM_ADVICE_KINDS = ("pause", "sustained_bradycardia")
-# Why. The emergencies (asystole, profound bradycardia, VF/VT, WCT) still
-# notify the caregiver at once. In the ISHNE-HRS 2017 consensus's example of
+# Who is told: the client's flow (the flowchart agreed with the client; in the
+# code since 16 December 2026, replacing the 13 December "in_app" route, which
+# told the caregiver nothing). Every cardiac alert reaches the patient's phone
+# with a symptom question (evidence "advice": "symptoms"; the app holds the
+# text) and is listed in the caregiver's app. Evidence "caregiver" names the
+# route; the app runs it, the decision layer only names it:
+#   "now"  (very urgent, critical): an SMS and a call to the caregivers at
+#          once, with the instructions; the patient's alarm and symptom question
+#          go out at the same time.
+#   "ask_patient_first"  (urgent, warning): the patient is asked first and has
+#          SYMPTOM_REPLY_WAIT_SEC to answer. Fine: a light notification to the
+#          caregiver (the readings are not as usual, the patient says they are
+#          fine, please check on them). Symptoms or no answer: an SMS and a call
+#          to the caregivers.
+# Then, on either route once the caregivers are called, each is asked after
+# CAREGIVER_CHECK_AFTER_SEC whether they called the ambulance: no or no answer,
+# an SMS asks them to call 997; yes or on the way, the instructions, and asked
+# again after CAREGIVER_RECHECK_SEC. What happens when no caregiver answers is
+# still the client's to decide (their item 6). Any alert not listed here goes
+# "now": an unknown kind takes the most urgent route.
+ASK_PATIENT_FIRST = ("pause", "sustained_bradycardia", "sustained_tachycardia", "AF/AFL", "fast_narrow")
+SYMPTOM_REPLY_WAIT_SEC = 30.0      # the client's flow
+CAREGIVER_CHECK_AFTER_SEC = 60.0   # the client's flow, step 4
+CAREGIVER_RECHECK_SEC = 300.0      # the client's flow, step 6
+# Why. The urgent tier holds the kinds of the ARIC ECG patch study's alert
+# list (its reviewer form: bradycardia below 40 held over 30 s, narrow QRS
+# tachycardia over 180 held 60 s, AF/AFL with a mean rate over 180 or under 40
+# held 60 s), with MUNJI's own thresholds and holds; ARIC has a reviewer
+# confirm each one. The very urgent tier is VF/VT, WCT, asystole and profound
+# bradycardia. In the ISHNE-HRS 2017 consensus's example of
 # notification criteria for ambulatory telemetry (Ann Noninvasive Electrocardiol
 # 2017;22:e12447, Table 6), only prolonged asystole and sustained regular
 # wide-complex tachycardia of 160 bpm or more are emergencies; pauses of 4 s or
 # more and symptomatic sustained bradycardia of 30 bpm or less go to the
-# physician within 24 h; the service calls the patient only in an emergency,
-# and the table names no call to the family. The consensus recommends that each
-# practice set its own criteria, and the client set ours. Those services have a
-# technician review each event first; MUNJI has none, and most of its false
-# rate alerts are pauses, asystole and slow rates (300 new Icentia11k patients,
-# 9 Dec 2026: absence 48.0, bradycardia 41.5, tachycardia 2.3 false alerts per
-# 24 h). Symptoms raise the urgency in those criteria and in the 2018 ESC
-# syncope guidelines (a symptomatic pause over 3 s), hence the advice.
-# Sustained tachycardia (180 held 30 s), AF/AFL and SVT were not in the
-# client's question: they notify the caregiver as before.
+# physician within 24 h, and the consensus recommends that each practice set its
+# own criteria. Those services have a technician review each event first; MUNJI
+# has none, so the patient's answer stands in for that review on the urgent
+# tier. Most of MUNJI's false rate alerts are pauses, asystole and slow rates
+# (300 new Icentia11k patients, 9 Dec 2026: absence 48.0, bradycardia 41.5,
+# tachycardia 2.3 false alerts per 24 h), and 76% of the false tachycardia
+# alerts that remain with the beat check come from the 22% of patients whose
+# patch-on QRS is under 0.5 mV (15 Dec 2026, ours). SVT (fast_narrow) is not on
+# the client's flowchart: the team put it with the urgent tier (16 Dec 2026), a
+# narrow fast rhythm like sustained tachycardia; an SVT in a patient whose own
+# beat is wide is sent as WCT, very urgent. The flowchart's bradycardia during
+# sleep (the client's item 9) is not done: the patch cannot tell sleep from
+# waking (no accelerometer).
 
 # The rate engine's own "fast narrow" (SVT) label rests on the QRS width
 # estimate, which failed against hand-measured QRS on the QT Database: mean

@@ -65,8 +65,9 @@ Both lose no pause. The guard sends 3.31 false alerts a day fewer on
 Icentia11k (1.04 on LTSTDB, none on EDB), but it needs the gap search and the
 patient's local beat in the app, more to port and to check, as with
 `GAP_SEARCH`. A pause alert is a warning: it goes to the patient, and the
-caregiver sees it in the app, with no push or SMS (`docs/alerts.md`). The
-simpler rule was taken. The guard stays measured in
+caregiver sees it in the app, with no push or SMS (`docs/alerts.md`; that was
+the route on 15 December 2026, and since 16 December the patient is asked first,
+the caregiver told either way). The simpler rule was taken. The guard stays measured in
 `experiments/beat_check_alike_eval.py`, for the patch's own recordings.
 
 ## Limits (not measured)

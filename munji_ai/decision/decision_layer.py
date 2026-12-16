@@ -104,18 +104,19 @@ Rate rules (rate engine)
     doctor's report, never sent. On a healthy NSRDB day those tiers produced about 90
     warnings: the rate really does cross 50 asleep and 110 walking.
 
-    Who is told (the client's choice, 13 December 2026; config,
-    CAREGIVER_IN_APP_ONLY). Every cardiac alert reaches the patient and is
-    listed in the caregiver's app; each carries evidence "caregiver":
-    "notify" (push and SMS to the caregiver too) or "in_app" (listed only).
-    Pause and sustained bradycardia are "in_app", and the patient's
-    notification of them adds the symptom advice (evidence "advice":
-    "symptoms": if you feel dizzy or faint, call your doctor or emergency
-    services). Every emergency (asystole, profound bradycardia, VF/VT, WCT)
-    and every other alert is "notify". An escalation within an episode (pause
-    to asystole, sustained to profound bradycardia) is a new alert with its own
-    route, so the caregiver is notified the moment it becomes an emergency.
-    Device notices name their own audience instead ("audience").
+    Who is told (the client's flow, in the code since 16 December 2026;
+    config, ASK_PATIENT_FIRST). Every cardiac alert reaches the patient with a
+    symptom question (evidence "advice": "symptoms") and is listed in the
+    caregiver's app; each carries evidence "caregiver": "ask_patient_first"
+    (the urgent tier: pause, sustained bradycardia, sustained tachycardia,
+    AF/AFL, SVT; the patient is asked first, then the caregiver gets a light
+    notification if the patient is fine, an SMS and a call if not or with no
+    answer in config.SYMPTOM_REPLY_WAIT_SEC) or "now" (the very urgent tier,
+    and any other kind: an SMS and a call to the caregivers at once). The app
+    runs the route. An escalation within an episode (pause to asystole,
+    sustained to profound bradycardia) is a new alert with its own route, so
+    the caregivers are called the moment it becomes an emergency. Device
+    notices name their own audience instead ("audience").
 
     The engine holds each finding over its run (beats, 30 s, or the gap), so
     one window is confirmed (config.CONFIRMATION, (1, 1)). Findings are
@@ -1456,9 +1457,8 @@ class DecisionLayer:
                 req = self._keep_ecg(a.t, a.kind, a.evidence.get("shadow_name"))
                 a.evidence["save_ecg"] = {"start": req.start, "end": req.end}
             if a.source != "device":                      # who is told (Rate rules); notices name their audience
-                a.evidence["caregiver"] = "in_app" if a.kind in C.CAREGIVER_IN_APP_ONLY else "notify"
-                if a.kind in C.SYMPTOM_ADVICE_KINDS:
-                    a.evidence["advice"] = "symptoms"
+                a.evidence["caregiver"] = "ask_patient_first" if a.kind in C.ASK_PATIENT_FIRST else "now"
+                a.evidence["advice"] = "symptoms"
         self.alerts.extend(out)
         return out
 
