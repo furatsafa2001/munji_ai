@@ -1,9 +1,9 @@
 # The held-out test split: how it is kept closed
 
-Status (15 December 2026; the "possible" list closed on 16 December): **one guard, in the code every script reads
-data through** (`munji_ai/data/test_guard.py`, commit 9d4655b). The test records scripts read before it existed are
-listed below and in `munji_ai/data/test_seen.json`; what the final test does with them is the team's decision (the
-last section).
+Status (15 December 2026; the "possible" list closed and the final-test rule decided on 16 December): **one guard,
+in the code every script reads data through** (`munji_ai/data/test_guard.py`, commit 9d4655b). The test records
+scripts read before it existed are listed below and in `munji_ai/data/test_seen.json`; what the final test does with
+them is the team's decision (the last section).
 
 ## What the test split is
 
@@ -162,24 +162,22 @@ record and the INCART headers, to check the label map and the patient table; the
   guarded. Its hash would put bw, 118e12, 118e18 and 119e06 in test, but no patient is in it. The tremor's muscle
   artifact is split by time instead (first 70% for training, last 30% for the tremor test; `tremor_bank.py`).
 
-## For the final test (the team's decision)
+## For the final test (decided 16 December 2026)
 
-The records read above are no longer unseen. For each: leave it out of the final test, or keep it and say beside the
-result that it was read during development.
+The records read above are no longer unseen. What biases a held-out result is a choice made after seeing it: a test
+set used again, with choices resting on it, can itself be fitted (Dwork et al., Generalization in adaptive data
+analysis and holdout reuse, NeurIPS 2015, arXiv:1506.02629). A test set is kept apart from everything built on the
+rest (Chicco and Jurman, The ABC recommendations for validation of supervised machine learning results in biomedical
+sciences, Front Big Data 2022;5:979465, doi:10.3389/fdata.2022.979465). The team's decision, stricter than the
+recommendation it replaces (which kept MITDB DS2 in the primary result):
 
-Leaving out everything read does not work well: the October beat cache takes all of MITDB DS2 and SVDB's test
-records, so the beat model would lose both from its test, and the comparison with de Chazal on DS2 would go.
-
-Recommendation (ours): what biases a held-out result is a choice made after seeing it (adaptive reuse of the test
-set). So the rule goes by whether a choice could have followed the read, not by the read alone:
-
-- **Every final-test result says which of its records were read before** (`seen_before()`), and how. For the beat
-  model this goes beside every result, not only the DS2 comparison: its test data (MITDB DS2, and Icentia11k and
-  SVDB test patients) was read once on 29 October 2026, with a model before v3, for totals only, kept nowhere, and no
-  choice rests on it.
-- **Left out of the primary result where the read measured the same thing and its numbers were kept**: STDB's 7 for
-  the SVT rule (a row of its results table). VTaC: no held-out result (already decided).
-- **Kept, with the note**, where the read measured something else or nothing: INCART's 4 patients and the QTDB
-  excerpts (delineation and QRS width, both not adopted); STDB's 7 for ShockableNet; CUDB cu01 (two code paths
-  compared, no number).
-- LUDB and tremor subjects 8 and 5 are not the final test; a result on them says it is not a first look.
+1. **Two numbers for every final-test result.** The primary one on the test records never read before only
+   (`seen_before()` gives the ones to leave out); a second one on every test record, with beside it which of its
+   records were read before and how (the tables above).
+2. **"Held out" names only a result on records never read.** VTaC: no held-out result (as already decided).
+3. **The beat model.** Its public test data was read: MITDB DS2 and SVDB's test records whole, and the Icentia11k
+   test patients the October cache held, which the repo does not record, so Icentia11k's test patients go in its
+   second number only; INCART's 4 test patients too. Its primary number may be small or absent, and its result says
+   so. Its clean test is the patch's own recordings once there are some, labelled by a physician: there are none
+   while MUNJI is in development, so they are not a condition of the final test on the public split.
+4. LUDB and tremor subjects 8 and 5 are not the final test; a result on them says it is not a first look.
