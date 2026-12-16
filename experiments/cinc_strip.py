@@ -24,6 +24,22 @@ How it is read (written before the run): the run plain on the lead we read, our 
 models missed it (one case, a limit to record and look into). The run only on another lead: the lead (the patch has
 one lead, CM5). No run any of us can see: we cannot judge it (no doctor here); it stays unexplained.
 
+Result (16 December 2026, run on a team Mac at 72d2c72; v131l_strip.png is not in the repo; read by eye, no doctor):
+  Printed. On V, the lead we read: the beat model's beats from 280.7 to 295.9 s one every 0.8 s (75 per minute), all
+  N; then N at 296.66, N at 297.39, PVC at 298.48, N at 298.81 and N at 299.66 s. The comparator's last judged beat
+  is at 295.94 s, every one alike. The case in the golden file ends at 300 s.
+  Seen. On II a run of fast beats, unlike the normal ones, from about 296 to 299 s; the arterial pressure falls with
+  it and comes back at 300 s, so the beats are real and not noise. On V the run is hardly seen: small waves, no beat
+  like the normal ones. From 300 to 310 s every lead is back to the normal rhythm.
+  S1. As expected: a run of fast beats on an ECG lead (II) in the 16 s before the alarm. Its width is not measured
+      here; the label VT is the Challenge's experts'.
+  S2. In part: on V our beats there are few and N (one PVC), but the run itself is hardly seen on V.
+  Read by the rule written before the run: the run only on another lead, so the lead. And even if seen, it lasts
+  about 3 s and ends by itself before 300 s: that is our NSVT, report only, where the Challenge alarms at 5 beats
+  (the definition, as for t106s). Not our models. An idea had after the run, that the case ends at 300 s before our
+  rules could confirm anything, is dropped: the run had ended before 300 s. For the limits table: a true run can be
+  hardly seen on the one lead read (this V is not the patch's CM5, so what CM5 would show is not known).
+
 Reads the record and the golden file; writes the picture (--out). Seconds.
 """
 

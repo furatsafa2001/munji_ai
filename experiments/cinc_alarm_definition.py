@@ -51,6 +51,11 @@ Result (16 December 2026, read from exports/app_reference_golden_v2.json at f1bb
       Challenge's ETC; the highest rate held over any 30 s of the record's beats 143.9 bpm, under 180; the rate
       engine found extreme_tachycardia there (report only), its windows usable. So it is the definition, by design:
       140 to 180 is report only.
+  The strip (experiments/cinc_strip.py, 16 December 2026, read by eye; its docstring has the reading) settles E1:
+      a run of fast beats is plain on lead II from about 296 to 299 s, with the arterial pressure falling, and hardly
+      seen on V, the lead we read; it ends before 300 s. So v131l is the lead, and the definition too: a run of
+      about 3 s that ends by itself is our NSVT, report only. Neither case is a missed alert of ours: t106s by
+      design, v131l a run our lead hardly shows and short enough to be report only.
 """
 
 from __future__ import annotations
