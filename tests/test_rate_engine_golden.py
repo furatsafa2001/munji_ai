@@ -13,6 +13,11 @@ Expected (written 17 December 2026, before the first run; ours)
      paths     no absolute path in the script
   and no other test changes: no file that was there before is changed.
 
+Changed 17 December 2026, after a run on Linux (the same scipy, 1.16.1): sos differed from the file by 4.4e-16 and
+zi by 2.4e-15, and every one of the 1,783 windows gave the stored report. The filter check is now within 1e-12
+(np.allclose, rtol=0, atol=1e-12), not every value equal. The stored values were made on the Mac; their last digit
+can differ between systems. A port copies the stored values as they are and does not compute them.
+
 Result (17 December 2026, the Mac): ALL PASS. sos and zi equal to scipy's; the 14 P waves read; the 20 windows
 (from 13 cases, 14 of them with a P wave) give the stored report; no absolute path. No file that was there before
 changed (git status: the three new files only).
@@ -56,8 +61,10 @@ def main() -> int:
 
     sos = sig.butter(2, [5 / 125, 18 / 125], "band", output="sos")
     zi = sig.sosfilt_zi(sos)
-    check("sos is scipy's, every value", np.array_equal(np.asarray(doc["filter"]["sos"], np.float64), sos))
-    check("zi is scipy's, every value", np.array_equal(np.asarray(doc["filter"]["zi"], np.float64), zi))
+    check("sos is scipy's, within 1e-12", np.allclose(np.asarray(doc["filter"]["sos"], np.float64), sos, rtol=0,
+                                                      atol=1e-12))
+    check("zi is scipy's, within 1e-12", np.allclose(np.asarray(doc["filter"]["zi"], np.float64), zi, rtol=0,
+                                                    atol=1e-12))
 
     loaded, failed = {}, []
     for case in doc["cases"]:

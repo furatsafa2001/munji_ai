@@ -47,6 +47,10 @@ no quiet gap), bpm, slow_run_bpm, fast_run_bpm, slow_sustained_bpm, fast_sustain
 findings ([kind, severity, value, detail]). A number that is not known (NaN) is null. To check a port: give analyse
 signal[end - 10000:end] with the case's P wave where p_wave is true (none where false) and compare every field.
 
+The filter's sos and zi in the file were made on the Mac (scipy 1.16.1). Their last digit can differ between systems:
+on Linux, with the same scipy, sos differed by 4.4e-16 and zi by 2.4e-15 (17 December 2026), and every window gave the
+stored report. A port copies the stored values as they are and does not compute them.
+
 Reads exports/app_reference_golden.json and the models; writes --out.
 """
 
