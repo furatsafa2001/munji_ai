@@ -47,6 +47,10 @@ The beats, exactly as the evaluation made them
     3. R at the largest 5-18 Hz band-passed value within 75 ms (the
        detector's own band and search), and only beats over the EC13 floor
        (0.15 mV peak to valley over +-60 ms): place_and_floor.
+A stretch with missing samples (NaN where the app had no signal; app_reference
+never fills a gap) is placed one measured run at a time (see place_and_floor):
+the band-pass and the floor never read a missing sample, as the app's filter
+starts again after a gap.
 A beat is final once no later window can add one before it: beat windows
 come every 10 s, so after the window starting at s, every beat before
 s + 10 s. A rate window ending at t is checked once its beats are final, 10
@@ -54,6 +58,48 @@ to 17.5 s after t (DecisionLayer.on_beat_check).
 
 Portable on purpose (numpy and the detector's own band-pass): the app runs
 this in Dart. tests/test_beat_check.py is the behaviour both must match.
+
+The beat check next to a gap (task 7-6b.0, 17 December 2026)
+-----------------------------------------------------------
+Until then one missing sample in the stretch made the whole band-pass NaN, so
+every R came out at its centre less 18 samples (72 ms: argmax of NaN is 0) and
+the floor read the signal around the wrong place. Found in the v2 goldens alone
+(exports/decision_golden_v2.json). Now each measured run is placed on its own.
+Expected, written before the first run (ours: a replay of BeatTrack with each
+v2 case's stored beat rows, on Linux), and checked by making the v2 goldens again
+(python -m munji_ai.export.app_golden_v2 --tflite):
+    A. 11 of the 778 on_beat_check updates change, in 7 cases: synthetic/lead_off
+       at 130 and 170 s; gap/packet_lost, gap/lead_off and gap/restart at 110 s;
+       gap/link_down, gap/lead_off_while_down and gap/charging at 110 and 180 s.
+       The same number of beats in each, but 11 -> 12 in those three at 180 s:
+       125 beats placed elsewhere or added, 3 of them new; each beat that moved is within
+       18 samples of its centre, at the band-pass maximum, not at centre - 18.
+       The other 19 cases: every update the same.
+    B. Every alert row of every call, and the decision layer's report (its beat
+       check counts too), the same in 26 of 26 cases.
+    C. The new decision_golden_v2.json differs from the old one only in those 11
+       updates and in its date and result lines; the new
+       app_reference_golden_v2.json only in its date and result lines.
+    D. app_golden_v2's own checks: V1 to V7 as expected, TFLite the same in 26 of 26.
+    E. tests/test_beat_check.py ALL CHECKS PASSED with its 4 new checks;
+       tests/test_beat_check_level.py, tests/test_detector_compare.py and
+       tests/test_app_reference_gaps.py pass.
+    F. Only this file, tests/test_beat_check.py and the two v2 golden files change.
+Result (18 December 2026, a Mac, numpy 2.3.2, scipy 1.16.1): A to F as expected.
+    A. 11 of 778 updates changed, the 11 above; 125 beats placed elsewhere or
+       added, 3 of them new (the three 180 s updates, 11 -> 12). Before, every beat
+       of those updates was at centre - 18; now each is within 1 sample of a beat
+       model centre, at its run's band-pass maximum, none at centre - 18 (ours: the
+       26 cases replayed with the old and new placement side by side). The other
+       19 cases: every update the same.
+    B. Every alert row of the 8,526 calls the same, and the report in 26 of 26.
+    C. decision_golden_v2.json: 126 values differ, the beats of those 11 updates
+       and "made"; app_reference_golden_v2.json: "made" only. The result lines
+       (expected_answer) came out word for word the same in both.
+    D. V1 to V7 as expected, TFLite the same in 26 of 26 (81 s).
+    E. All four pass; in tests/test_beat_check.py's fault check, before: 37 of 37
+       R at centre - 18; now 67 R, none at centre - 18.
+    F. As expected.
 """
 
 from __future__ import annotations
@@ -116,19 +162,40 @@ def place_and_floor(x, centres, fs: int = TARGET_FS, x_start: int = 0,
     floor. x: the signal (model path, millivolts) whose first sample is sample x_start of the recording;
     centres and the result: sample indices of the recording. The band-pass runs over the stretch from pad_sec
     before the first centre to pad_sec after the last, which gives the same values as over the whole
-    recording (experiments/detector_compare.place_and_floor), so the app needs only the signal around them."""
+    recording (experiments/detector_compare.place_and_floor), so the app needs only the signal around them.
+
+    Missing samples (NaN, app_reference: never filled): each run of samples between them is placed on its own,
+    as the app's filter starts again after a gap, so the band-pass and the floor never read a missing sample.
+    Before (17 December 2026): one NaN in the stretch made the whole band-pass NaN, every R came out at its
+    centre less 18 samples (72 ms; argmax of NaN), and a beat could fall under the floor; in the v2 golden this
+    moved every beat of one or two beat checks next to each gap (7 cases) and lost a real beat in 3 of them."""
     x = np.asarray(x, float)
     c = np.asarray(centres, np.int64) - int(x_start)
     c = c[(c >= 0) & (c < len(x))]
     if not c.size:
         return np.array([], np.int64)
+    missing = np.flatnonzero(~np.isfinite(x))
+    if not missing.size:
+        return (_place_run(x, c, fs, pad_sec) + int(x_start)).astype(np.int64)
+    c = c[np.isfinite(x[c])]
+    run = np.searchsorted(missing, c)                       # beats between the same two missing samples
+    out = [np.array([], np.int64)]
+    for k in np.unique(run):
+        a = int(missing[k - 1]) + 1 if k > 0 else 0
+        b = int(missing[k]) if k < missing.size else len(x)
+        out.append(_place_run(x[a:b], c[run == k] - a, fs, pad_sec) + a)
+    return (np.concatenate(out) + int(x_start)).astype(np.int64)
+
+
+def _place_run(x: np.ndarray, c: np.ndarray, fs: int, pad_sec: float) -> np.ndarray:
+    """place_and_floor on a stretch with no missing sample: c, the centres, and the result, samples of x."""
     pad = int(round(pad_sec * fs))
     lo, hi = max(0, int(c.min()) - pad), min(len(x), int(c.max()) + pad + 1)
     bp = np.abs(_preprocess(x[lo:hi], fs)[0])
     half = int(LOCATE_MS / 1000.0 * fs)
     r = np.unique([lo + max(0, k - half) + int(np.argmax(bp[max(0, k - half):min(len(bp), k + half + 1)]))
                    for k in c - lo])
-    return (r[qrs_amplitudes_mv(x, r, fs) > QRS_MIN_AMP_MV] + int(x_start)).astype(np.int64)
+    return r[qrs_amplitudes_mv(x, r, fs) > QRS_MIN_AMP_MV].astype(np.int64)
 
 
 @dataclass

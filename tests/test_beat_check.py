@@ -10,6 +10,33 @@ here; the evaluations' own functions (experiments/beat_check_eval.py, tachy_chec
 the reference.
 
     python tests/test_beat_check.py
+
+The beat check next to a gap (task 7-6b.0; rules/beat_check.py, "The beat check next to a gap"). Expected, written
+17 December 2026 before the first run:
+  The 4 new checks pass (missing_tests):
+    1. a 60 s record with 2 s of NaN after 30 s: place_and_floor on the whole record gives, beat for beat, the
+       union of place_and_floor on each side alone (with its x_start);
+    2. a NaN run 0.5 s after the last beat of a stretch: before, detector_compare.place_and_floor (the same
+       algorithm) puts every R at its centre - 18; now every R is the band-pass maximum of its own run, within 18
+       samples of its centre, and none at centre - 18 where the band-pass maximum is not;
+    3. a centre on a missing sample is dropped, never placed;
+    4. with no missing sample, the result is the old one: the existing check against
+       detector_compare.place_and_floor still passes, and the same on the 60 s record before its NaN.
+  E. This file ALL CHECKS PASSED; tests/test_beat_check_level.py, tests/test_detector_compare.py and
+     tests/test_app_reference_gaps.py pass.
+  The v2 goldens made again (python -m munji_ai.export.app_golden_v2 --tflite):
+  A. 11 of the 778 on_beat_check updates change, in 7 cases (synthetic/lead_off and the six gap/ cases): 125 beats
+     placed elsewhere or added, 3 of them new; each beat that moved within 18 samples of its centre, at the
+     band-pass maximum, not at centre - 18. The other 19 cases: every update the same.
+  B. Every alert row of every call, and the decision layer's report, the same in 26 of 26 cases.
+  C. decision_golden_v2.json differs only in those 11 updates, its date and its result lines;
+     app_reference_golden_v2.json only in its date and result lines.
+  D. V1 to V7 as expected, TFLite the same in 26 of 26.
+  F. Only rules/beat_check.py, this file and the two v2 golden files change.
+Result (18 December 2026, a Mac): as expected. ALL CHECKS PASSED, the 4 new checks among them: 1, 35 + 32 beats,
+the union beat for beat; 2, before 37 of 37 R at centre - 18, now 67 R, each its run's band-pass maximum, none at
+centre - 18; 3, dropped (three centres in a NaN run, one on a single NaN at an R peak); 4, the old result (69
+centres), and the existing check passes. A to F as expected (rules/beat_check.py, "The beat check next to a gap").
 """
 
 import sys
@@ -29,8 +56,8 @@ from munji_ai import config as C  # noqa: E402
 from munji_ai.decision.decision_layer import DecisionConfig, DecisionLayer  # noqa: E402
 from munji_ai.eval.eval_rules_holter import FAMILY_OF, reference_report  # noqa: E402
 from munji_ai.rules import beat_check as B  # noqa: E402
-from munji_ai.rules.qrs_detect import _preprocess  # noqa: E402
-from munji_ai.rules.rate_engine import Finding, RateReport  # noqa: E402
+from munji_ai.rules.qrs_detect import LOCATE_MS, _preprocess  # noqa: E402
+from munji_ai.rules.rate_engine import Finding, RateReport, qrs_amplitudes_mv  # noqa: E402
 
 FS = C.TARGET_FS
 PAUSE_ON = DecisionConfig(beat_check_pause=True)    # the pause check as measured until 15 Dec 2026
@@ -264,6 +291,67 @@ def beat_tests():
     except ValueError:
         bad = True
     check("a beat centre outside its window is refused", bad)
+
+
+# ------------------------------------------------------------------ missing samples (the app's gaps)
+def missing_tests():
+    print("\nMissing samples (NaN, the app's gaps): each measured run placed on its own\n")
+    sec = 60.0
+    true = rhythm([(70, sec)])
+    true = true[true < sec - 1]
+    clean = ecg_at(sec, true, seed=7)
+    n = len(clean)
+    half = int(LOCATE_MS / 1000.0 * FS)                                  # 18 samples
+    beats = idx(true)
+    rng = np.random.default_rng(8)
+    cen = np.sort(beats + rng.integers(-15, 16, len(beats)))             # the beat model's centres, a bit off
+
+    a0, b0 = int(30 * FS), int(32 * FS)                                  # 2 s of NaN after 30 s
+    x = clean.copy()
+    x[a0:b0] = np.nan
+    c1 = cen[(cen < a0) | (cen >= b0)]
+    whole = B.place_and_floor(x, c1)
+    left = B.place_and_floor(x[:a0], c1[c1 < a0])
+    right = B.place_and_floor(x[b0:], c1[c1 >= b0], x_start=b0)
+    check("2 s of NaN after 30 s: the whole record gives the union of each side placed alone (with its x_start), "
+          "beat for beat", left.size and right.size and np.array_equal(whole, np.union1d(left, right)),
+          f"{left.size} + {right.size} beats")
+
+    last = beats[beats < a0][-1]                                         # a NaN run 0.5 s after a stretch's last beat
+    g0 = int(last + 0.5 * FS)
+    g1 = g0 + int(2 * FS)
+    y = clean.copy()
+    y[g0:g1] = np.nan
+    c2 = cen[(cen < g0) | (cen >= g1)]
+    before = D.place_and_floor(y, c2)
+    got = B.place_and_floor(y, c2)
+    want = []
+    for a, b in ((0, g0), (g1, n)):                                      # the band-pass maximum of each run
+        seg = y[a:b]
+        bp = np.abs(_preprocess(seg, FS)[0])
+        r = np.unique([max(0, k - half) + int(np.argmax(bp[max(0, k - half):min(len(seg), k + half + 1)]))
+                       for k in c2[(c2 >= a) & (c2 < b)] - a])
+        want += (r[qrs_amplitudes_mv(seg, r, FS) > C.QRS_MIN_AMP_MV] + a).tolist()
+    near = np.array([np.min(np.abs(c2 - r)) for r in got]) if got.size else np.array([])
+    fault = before.size > 0 and bool(np.isin(before, c2 - half).all())
+    check("the fault is gone: every R is the band-pass maximum of its own run, within 18 samples of its centre, "
+          "none at centre - 18 where that maximum is not",
+          fault and np.array_equal(got, np.asarray(want, np.int64)) and near.size and near.max() <= half,
+          f"before, detector_compare.place_and_floor (the same algorithm): {np.isin(before, c2 - half).sum()} of "
+          f"{before.size} R at centre - 18; now {got.size} R, {np.isin(got, c2 - half).sum()} at centre - 18")
+
+    on = np.array([g0, (g0 + g1) // 2, g1 - 1])                          # the first, a middle and the last NaN
+    got3 = B.place_and_floor(y, np.sort(np.concatenate([c2, on])))
+    z = clean.copy()
+    z[beats[10]] = np.nan                                                # one NaN on an R peak, real samples round it
+    lone = B.place_and_floor(z, [beats[10]])
+    check("a centre on a missing sample is dropped, never placed", np.array_equal(got3, got)
+          and B.place_and_floor(y, on).size == 0 and lone.size == 0,
+          "three in a NaN run; one on a single NaN at an R peak")
+
+    check("with no missing sample, the old result: detector_compare.place_and_floor's beats on this record before "
+          "its NaN", np.array_equal(B.place_and_floor(clean, cen), D.place_and_floor(clean, cen)),
+          f"{cen.size} centres")
 
 
 # ------------------------------------------------------------------ the decision layer
@@ -769,6 +857,7 @@ def chain_tests():
 def main() -> int:
     rule_tests()
     beat_tests()
+    missing_tests()
     layer_tests()
     pause_off_tests()
     tachy_tests()
