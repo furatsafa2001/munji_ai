@@ -57,6 +57,17 @@ it only when unlike both. The stream's beats after the template are handed to
 the updater 10 s at a time. Off until the SVT results are checked with it
 (experiments/fast_narrow_template.py --template-update).
 
+The trace (for the app's port, export/fast_narrow_golden.py): with
+FastNarrowTracker(..., trace=[]) the tracker appends one dict a step, in the
+order they happen. Within one decision: "learn" for each 10 s stretch judged
+while learning (stretch, beats, bpm or None where not worked out, template);
+"end" for each run over 100 whose end is decided (start, last, rise, abrupt);
+"match" for the new beats matched against the template ([sample, shape, size]
+each; none when no beat is new); then "decide" (t, ok, bpm, beats, use, fast,
+and when fast, info as the events carry it, alert before the 30 s episode
+rule, and base, the report condition). With trace=None, the default, nothing
+is kept and nothing changes.
+
 Times are seconds since the first sample pushed (the patch going on). No
 quality gate or lead-off check here: the decision layer owns those.
 """
@@ -187,7 +198,8 @@ class FastNarrowTracker:
 
     def __init__(self, fs: int = C.TARGET_FS, step: float = C.RULES_STRIDE_SEC,
                  template: bm.Template | None = None, update: bool | None = None,
-                 updater_state: dict | None = None):
+                 updater_state: dict | None = None, trace: list | None = None):
+        self.trace = trace            # a list: one dict a step is appended (module docstring); None: nothing kept
         self.update = bool(C.TEMPLATE_UPDATE if update is None else update) or updater_state is not None
         self.updater = None
         if updater_state is not None:
@@ -343,11 +355,14 @@ class FastNarrowTracker:
             self._cal_next += 1
             t = np.array([c[0] for c in self._cal])
             i, j = np.searchsorted(t, [m * bm.CAL_SEC, (m + 1) * bm.CAL_SEC])
-            w = None
+            w = bpm = None
             if j - i >= bm.CAL_MIN_BEATS and t[j - 1] > t[i]:
                 bpm = 60.0 * (j - i - 1) / (t[j - 1] - t[i])
                 if bm.CAL_BPM[0] <= bpm <= bm.CAL_BPM[1]:
                     w = bm.dominant_template(np.stack([c[1] for c in self._cal[i:j]]), self.L, self.lag)
+            if self.trace is not None:
+                self.trace.append({"stage": "learn", "stretch": m, "beats": int(j - i),
+                                   "bpm": None if bpm is None else float(bpm), "template": w is not None})
             if w is not None:
                 self.template = bm.Template(waveform=np.asarray(w, float), fs=self.fs,
                                             start=m * bm.CAL_SEC, end=(m + 1) * bm.CAL_SEC)
@@ -376,6 +391,9 @@ class FastNarrowTracker:
             else:
                 sh, sz = bm.match(self._ext(np.array(new)), self.template, self.fs)
             self._corr.update({p: (a, b) for p, a, b in zip(new, sh, sz)})
+            if self.trace is not None:
+                self.trace.append({"stage": "match",
+                                   "beats": [[p, float(a), float(b)] for p, a, b in zip(new, sh, sz)]})
         pairs = [self._corr[int(p)] for p in peaks]
         return np.array([a for a, _ in pairs]), np.array([b for _, b in pairs])
 
@@ -409,6 +427,9 @@ class FastNarrowTracker:
         for p in [p for p in self._corr if p < end - int(2 * SUSTAIN * fs)]:
             del self._corr[p]
         if not (ok and bpm >= FAST_BPM and b.size >= 4):
+            if self.trace is not None:
+                self.trace.append({"stage": "decide", "t": t_end, "ok": ok, "bpm": bpm, "beats": int(b.size),
+                                   "use": int(use.size), "fast": False})
             return out + self._flush_report()
 
         shape, size = self._match(use)
@@ -433,12 +454,16 @@ class FastNarrowTracker:
 
         alert = (share >= SHARE and regular and bool(np.isfinite(d150) and d150 >= ONSET_DROP)
                  and vt_run < VT_RUN and not_af and before < FAST_BPM)
+        base = share >= SHARE and ((regular and not_af) or org) and vt_run < VT_RUN
+        if self.trace is not None:
+            self.trace.append({"stage": "decide", "t": t_end, "ok": ok, "bpm": bpm, "beats": int(b.size),
+                               "use": int(use.size), "fast": True, "info": dict(info), "alert": bool(alert),
+                               "base": bool(base)})
         if alert:
             if self._last_alert is None or t_end - self._last_alert > SUSTAIN + self.step + 1e-6:
                 out.append(Event("alert", t_end, info))
             self._last_alert = t_end
 
-        base = share >= SHARE and ((regular and not_af) or org) and vt_run < VT_RUN
         if base:
             if np.isfinite(d100) and d100 >= ONSET_DROP:
                 self._report.append((t_end, True, s100, info))
@@ -467,6 +492,9 @@ class FastNarrowTracker:
                     rise = float(1.0 - np.median(rr[:RUN_RR]) / np.median(rr[RUN_RR:]))
                 done[s0] = bool(np.isfinite(rise) and rise >= ONSET_DROP)
                 del r.ended[s0]
+                if self.trace is not None:
+                    self.trace.append({"stage": "end", "start": int(s0), "last": int(j1), "rise": rise,
+                                       "abrupt": done[s0]})
         if done:
             self._report = deque((t, done[s0] if state is None and s0 in done else state, s0, info)
                                  for t, state, s0, info in self._report)
