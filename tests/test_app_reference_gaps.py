@@ -16,6 +16,13 @@ Expected (written 16 December 2026, before the first run): G1 to G6 of the modul
       not;
   G5  synthetic/clean, charging from 100 to 160 s: no check_patch; two measurements;
   G6  no stand-in model ever gets a sample that is not a number, in any of these runs.
+  G7  (added 19 December 2026, before its first run) synthetic/svt, the link down from 165 s to past the end of the
+      wear (the events after the end left out, so the link never comes back), the SVT tracker keeping a trace and
+      counting what it is given: one tracker; finished once, pushed nothing after its finish and no sample that is
+      not a number; its last decision at 162.5 s, 50 decisions in all; its events a template at 10.0 s; the alerts
+      one check_patch, cause bluetooth. On the finish() of 068b3a6 (it pushed the gap's missing samples into the
+      tracker that had ended at the gap, and finished it again) it fails: 40,616 samples pushed after the finish,
+      all missing; finished twice; 115 decisions, the last at 325.0 s.
 """
 
 import importlib.util
@@ -173,6 +180,55 @@ def main() -> int:
 
     print("G6: no model got a sample that is not a number")
     check("none", not nan_seen, str(sorted(set(nan_seen))))
+
+    print("G7: synthetic/svt, the link down from 165 s to the end of the wear")
+    c = case_named("synthetic/svt")
+    mv = decoded(c)
+    ev = [e for e in events(mv, down=(165.0, 400.0)) if e[0] <= mv.size / FS]
+    made = []
+
+    class Tracker(A.FastNarrowTracker):
+        """The app's tracker with a trace, counting what it is given and how often it is finished."""
+
+        def __init__(self, *a, **kw):
+            super().__init__(*a, trace=[], **kw)
+            self.finished = self.after = self.nan = 0
+            self.events = []
+            made.append(self)
+
+        def push(self, samples):
+            x = np.asarray(samples, float)
+            self.after += x.size if self.finished else 0
+            self.nan += int(np.isnan(x).sum())
+            out = super().push(samples)
+            self.events += out
+            return out
+
+        def finish(self):
+            self.finished += 1
+            out = super().finish()
+            self.events += out
+            return out
+
+    original = A.FastNarrowTracker
+    A.FastNarrowTracker = Tracker
+    try:
+        r = A.run_events(ev, finite_models(c["case"]))
+    finally:
+        A.FastNarrowTracker = original
+    check("one tracker", len(made) == 1, f"{len(made)} made")
+    k = made[0]
+    check("finished once, pushed nothing after its finish, and no NaN",
+          k.finished == 1 and k.after == 0 and k.nan == 0,
+          f"finished {k.finished} times, {k.after:,} samples after, {k.nan:,} NaN")
+    dec = [s["t"] for s in k.trace if s["stage"] == "decide"]
+    check("its last decision at 162.5 s, 50 decisions in all", len(dec) == 50 and dec[-1] == 162.5,
+          f"{len(dec)} decisions, the last at {dec[-1] if dec else None} s")
+    seen = [(e.kind, e.t) for e in k.events]
+    check("its events [('template', 10.0)]", seen == [("template", 10.0)], str(seen))
+    check("the alerts one check_patch, cause bluetooth", len(r.alerts) == 1 and r.alerts[0].kind == "check_patch"
+          and r.alerts[0].evidence.get("cause") == "bluetooth",
+          str([(a.t, a.kind, a.at, a.evidence.get("cause")) for a in r.alerts]))
 
     print("ALL PASS" if ok else "SOME FAILED")
     return 0 if ok else 1
