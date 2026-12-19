@@ -79,7 +79,7 @@ beat window (on_beats, on_template_beats, on_beat_check: the beat window first w
 as experiments/beat_check_app.py replays it); on_shockable; on_rate; the SVT tracker's events; on_rhythm; then
 the recording requests are taken. At the end of the wear (finish): the filter's last blocks and their ticks, the
 tracker's last events (FastNarrowTracker.finish), on_beat_check(BeatTrack.flush), then DecisionLayer.flush, as
-the decision layer asks.
+the decision layer asks. A wear that ends in a gap gives the tracker nothing more: it ended at the gap (stop).
 
 Lead status. The patch reports whether the leads are on; a window's lead_off is True when any of its samples was
 reported off, False when all were reported on, None when the device said nothing (public recordings). True is the
@@ -542,9 +542,10 @@ class AppReference:
         self._finished = True
         at = max(self._now, self._n_raw) / FS
         n = self._x.n
-        events = self._tracker.push(self._x.a[self._fn_pushed:n]) + self._tracker.finish()
-        self._fn_pushed = n
-        out += self._fast_narrow_events(events, at)
+        if not self._stopped:                          # stopped: the tracker ended at the gap (stop), none came since
+            events = self._tracker.push(self._x.a[self._fn_pushed:n]) + self._tracker.finish()
+            self._fn_pushed = n
+            out += self._fast_narrow_events(events, at)
         out += self._call("on_beat_check", n / FS, at, self._track.flush(self._x.a[:n]))
         out += self._call("flush", n / FS, at)
         self._take_recordings(at)
