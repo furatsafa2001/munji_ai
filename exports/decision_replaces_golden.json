@@ -1,0 +1,1427 @@
+{
+ "format": "MUNJI decision layer golden: replaces (task 9)",
+ "by": "munji_ai/export/decision_replaces_golden.py",
+ "made": "2026-12-26",
+ "reference": "munji_ai/decision/decision_layer.py",
+ "config_format": "each case's config: every DecisionConfig field, as plain values (lists for tuples)",
+ "calls_format": "[method, args, kwargs, alerts]: args and kwargs as decision_golden_v2.json (app_golden_v2.DL_FORMAT); alerts [{t, kind, severity, source, detail, evidence}]",
+ "check": "replay every call on a new DecisionLayer with the case's config; each call's alerts must come back, evidence included, exactly",
+ "cases": [
+  {
+   "name": "R1",
+   "what": "pause, asystole, pause in one absence episode",
+   "config": {
+    "shock_threshold": 0.56,
+    "shock_rule": [
+     4,
+     6
+    ],
+    "shock_episode_end": 12,
+    "af_threshold": 0.6,
+    "af_rule": [
+     4,
+     6
+    ],
+    "af_episode_end": 40,
+    "af_realert_s": 86400.0,
+    "lead_off_rule": [
+     4,
+     6
+    ],
+    "poor_signal_rule": [
+     9,
+     12
+    ],
+    "gate_shockable_on_quality": false,
+    "ventricular_hold": [
+     "fast_narrow"
+    ],
+    "rate_episode_end": 6,
+    "vfvt_naming": false,
+    "own_beat_check": false,
+    "own_beat_keep_median": false,
+    "vfvt_zone": [
+     0.1,
+     0.9
+    ],
+    "beat_check": true,
+    "beat_check_tachy": true,
+    "beat_check_pause": false,
+    "beat_check_max_wait": 20.0,
+    "rate_vote": null
+   },
+   "calls": [
+    [
+     "on_rate",
+     [
+      120.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     [
+      {
+       "t": 120.0,
+       "kind": "pause",
+       "severity": "warning",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 4.0,
+        "notify": "urgent",
+        "caregiver": "ask_patient_first",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ],
+    [
+     "on_rate",
+     [
+      122.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "asystole",
+         "critical",
+         7.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     [
+      {
+       "t": 122.5,
+       "kind": "asystole",
+       "severity": "critical",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 7.0,
+        "notify": "emergent",
+        "replaces": {
+         "t": 120.0,
+         "kind": "pause"
+        },
+        "save_ecg": {
+         "start": 92.5,
+         "end": 152.5
+        },
+        "caregiver": "now",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ],
+    [
+     "on_rate",
+     [
+      125.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ]
+   ]
+  },
+  {
+   "name": "R2",
+   "what": "sustained then profound bradycardia in one brady episode",
+   "config": {
+    "shock_threshold": 0.56,
+    "shock_rule": [
+     4,
+     6
+    ],
+    "shock_episode_end": 12,
+    "af_threshold": 0.6,
+    "af_rule": [
+     4,
+     6
+    ],
+    "af_episode_end": 40,
+    "af_realert_s": 86400.0,
+    "lead_off_rule": [
+     4,
+     6
+    ],
+    "poor_signal_rule": [
+     9,
+     12
+    ],
+    "gate_shockable_on_quality": false,
+    "ventricular_hold": [
+     "fast_narrow"
+    ],
+    "rate_episode_end": 6,
+    "vfvt_naming": false,
+    "own_beat_check": false,
+    "own_beat_keep_median": false,
+    "vfvt_zone": [
+     0.1,
+     0.9
+    ],
+    "beat_check": true,
+    "beat_check_tachy": true,
+    "beat_check_pause": false,
+    "beat_check_max_wait": 20.0,
+    "rate_vote": null
+   },
+   "calls": [
+    [
+     "on_rate",
+     [
+      0.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "extreme_bradycardia",
+         "critical",
+         35,
+         ""
+        ],
+        [
+         "sustained_bradycardia",
+         "critical",
+         35,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {},
+     [
+      {
+       "t": 0.0,
+       "kind": "sustained_bradycardia",
+       "severity": "warning",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 35.0,
+        "notify": "urgent",
+        "caregiver": "ask_patient_first",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ],
+    [
+     "on_rate",
+     [
+      2.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "extreme_bradycardia",
+         "critical",
+         35,
+         ""
+        ],
+        [
+         "sustained_bradycardia",
+         "critical",
+         35,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {},
+     []
+    ],
+    [
+     "on_rate",
+     [
+      5.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "extreme_bradycardia",
+         "critical",
+         28,
+         ""
+        ],
+        [
+         "profound_bradycardia",
+         "critical",
+         28,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {},
+     [
+      {
+       "t": 5.0,
+       "kind": "profound_bradycardia",
+       "severity": "critical",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 28.0,
+        "notify": "emergent",
+        "replaces": {
+         "t": 0.0,
+         "kind": "sustained_bradycardia"
+        },
+        "save_ecg": {
+         "start": -25.0,
+         "end": 35.0
+        },
+        "caregiver": "now",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ],
+    [
+     "on_rate",
+     [
+      7.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "extreme_bradycardia",
+         "critical",
+         28,
+         ""
+        ],
+        [
+         "profound_bradycardia",
+         "critical",
+         28,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {},
+     []
+    ],
+    [
+     "on_rate",
+     [
+      10.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "extreme_bradycardia",
+         "critical",
+         35,
+         ""
+        ],
+        [
+         "sustained_bradycardia",
+         "critical",
+         35,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {},
+     []
+    ]
+   ]
+  },
+  {
+   "name": "R3",
+   "what": "an asystole with no earlier alert in its episode",
+   "config": {
+    "shock_threshold": 0.56,
+    "shock_rule": [
+     4,
+     6
+    ],
+    "shock_episode_end": 12,
+    "af_threshold": 0.6,
+    "af_rule": [
+     4,
+     6
+    ],
+    "af_episode_end": 40,
+    "af_realert_s": 86400.0,
+    "lead_off_rule": [
+     4,
+     6
+    ],
+    "poor_signal_rule": [
+     9,
+     12
+    ],
+    "gate_shockable_on_quality": false,
+    "ventricular_hold": [
+     "fast_narrow"
+    ],
+    "rate_episode_end": 6,
+    "vfvt_naming": false,
+    "own_beat_check": false,
+    "own_beat_keep_median": false,
+    "vfvt_zone": [
+     0.1,
+     0.9
+    ],
+    "beat_check": true,
+    "beat_check_tachy": true,
+    "beat_check_pause": false,
+    "beat_check_max_wait": 20.0,
+    "rate_vote": null
+   },
+   "calls": [
+    [
+     "on_rate",
+     [
+      0.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "asystole",
+         "critical",
+         7.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     [
+      {
+       "t": 0.0,
+       "kind": "asystole",
+       "severity": "critical",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 7.0,
+        "notify": "emergent",
+        "save_ecg": {
+         "start": -30.0,
+         "end": 30.0
+        },
+        "caregiver": "now",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ],
+    [
+     "on_rate",
+     [
+      2.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      5.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "asystole",
+         "critical",
+         7.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ]
+   ]
+  },
+  {
+   "name": "R4",
+   "what": "a pause, the episode ends, then an asystole",
+   "config": {
+    "shock_threshold": 0.56,
+    "shock_rule": [
+     4,
+     6
+    ],
+    "shock_episode_end": 12,
+    "af_threshold": 0.6,
+    "af_rule": [
+     4,
+     6
+    ],
+    "af_episode_end": 40,
+    "af_realert_s": 86400.0,
+    "lead_off_rule": [
+     4,
+     6
+    ],
+    "poor_signal_rule": [
+     9,
+     12
+    ],
+    "gate_shockable_on_quality": false,
+    "ventricular_hold": [
+     "fast_narrow"
+    ],
+    "rate_episode_end": 6,
+    "vfvt_naming": false,
+    "own_beat_check": false,
+    "own_beat_keep_median": false,
+    "vfvt_zone": [
+     0.1,
+     0.9
+    ],
+    "beat_check": true,
+    "beat_check_tachy": true,
+    "beat_check_pause": false,
+    "beat_check_max_wait": 20.0,
+    "rate_vote": null
+   },
+   "calls": [
+    [
+     "on_rate",
+     [
+      0.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     [
+      {
+       "t": 0.0,
+       "kind": "pause",
+       "severity": "warning",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 4.0,
+        "notify": "urgent",
+        "caregiver": "ask_patient_first",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ],
+    [
+     "on_rate",
+     [
+      2.5,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      5.0,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      7.5,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      10.0,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      12.5,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      15.0,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      17.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "asystole",
+         "critical",
+         7.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     [
+      {
+       "t": 17.5,
+       "kind": "asystole",
+       "severity": "critical",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 7.0,
+        "notify": "emergent",
+        "save_ecg": {
+         "start": -12.5,
+         "end": 47.5
+        },
+        "caregiver": "now",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "R5",
+   "what": "a pause held back while a VF/VT alert is open, then an asystole",
+   "config": {
+    "shock_threshold": 0.56,
+    "shock_rule": [
+     4,
+     6
+    ],
+    "shock_episode_end": 12,
+    "af_threshold": 0.6,
+    "af_rule": [
+     4,
+     6
+    ],
+    "af_episode_end": 40,
+    "af_realert_s": 86400.0,
+    "lead_off_rule": [
+     4,
+     6
+    ],
+    "poor_signal_rule": [
+     9,
+     12
+    ],
+    "gate_shockable_on_quality": false,
+    "ventricular_hold": [
+     "fast_narrow"
+    ],
+    "rate_episode_end": 6,
+    "vfvt_naming": false,
+    "own_beat_check": false,
+    "own_beat_keep_median": false,
+    "vfvt_zone": [
+     0.1,
+     0.9
+    ],
+    "beat_check": true,
+    "beat_check_tachy": true,
+    "beat_check_pause": false,
+    "beat_check_max_wait": 20.0,
+    "rate_vote": null
+   },
+   "calls": [
+    [
+     "on_shockable",
+     [
+      0.0,
+      0.9,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {},
+     []
+    ],
+    [
+     "on_rate",
+     [
+      0.0,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_shockable",
+     [
+      2.5,
+      0.9,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {},
+     []
+    ],
+    [
+     "on_rate",
+     [
+      2.5,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_shockable",
+     [
+      5.0,
+      0.9,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {},
+     []
+    ],
+    [
+     "on_rate",
+     [
+      5.0,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_shockable",
+     [
+      7.5,
+      0.9,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {},
+     [
+      {
+       "t": 7.5,
+       "kind": "VF/VT",
+       "severity": "critical",
+       "source": "shockable",
+       "detail": "life-threatening ventricular rhythm: ventricular fibrillation or tachycardia",
+       "evidence": {
+        "p_shockable": 0.9,
+        "bpm": null,
+        "shadow_name": "VF/VT",
+        "p_vt": [
+         null,
+         null,
+         null,
+         null
+        ],
+        "beats_guess": "VF/VT",
+        "save_ecg": {
+         "start": -22.5,
+         "end": 37.5
+        },
+        "caregiver": "now",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ],
+    [
+     "on_rate",
+     [
+      7.5,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_shockable",
+     [
+      10.0,
+      0.9,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {},
+     []
+    ],
+    [
+     "on_rate",
+     [
+      10.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_shockable",
+     [
+      12.5,
+      0.9,
+      {
+       "bpm": null,
+       "findings": [],
+       "withheld": []
+      }
+     ],
+     {},
+     []
+    ],
+    [
+     "on_rate",
+     [
+      12.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "asystole",
+         "critical",
+         7.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     [
+      {
+       "t": 12.5,
+       "kind": "asystole",
+       "severity": "critical",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 7.0,
+        "notify": "emergent",
+        "save_ecg": {
+         "start": -17.5,
+         "end": 42.5
+        },
+        "caregiver": "now",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "R7a",
+   "what": "pause check on: a pause sent after its check, then an asystole at once",
+   "config": {
+    "shock_threshold": 0.56,
+    "shock_rule": [
+     4,
+     6
+    ],
+    "shock_episode_end": 12,
+    "af_threshold": 0.6,
+    "af_rule": [
+     4,
+     6
+    ],
+    "af_episode_end": 40,
+    "af_realert_s": 86400.0,
+    "lead_off_rule": [
+     4,
+     6
+    ],
+    "poor_signal_rule": [
+     9,
+     12
+    ],
+    "gate_shockable_on_quality": false,
+    "ventricular_hold": [
+     "fast_narrow"
+    ],
+    "rate_episode_end": 6,
+    "vfvt_naming": false,
+    "own_beat_check": false,
+    "own_beat_keep_median": false,
+    "vfvt_zone": [
+     0.1,
+     0.9
+    ],
+    "beat_check": true,
+    "beat_check_tachy": true,
+    "beat_check_pause": true,
+    "beat_check_max_wait": 20.0,
+    "rate_vote": null
+   },
+   "calls": [
+    [
+     "on_beat_check",
+     [
+      {
+       "t": 0.0,
+       "beats": [],
+       "spans": [],
+       "final": -1
+      }
+     ],
+     {},
+     []
+    ],
+    [
+     "on_rate",
+     [
+      100.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_beat_check",
+     [
+      {
+       "t": 101.0,
+       "beats": [],
+       "spans": [],
+       "final": 25000
+      }
+     ],
+     {},
+     [
+      {
+       "t": 100.0,
+       "kind": "pause",
+       "severity": "warning",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 4.0,
+        "notify": "urgent",
+        "delay_s": 1.0,
+        "caregiver": "ask_patient_first",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ],
+    [
+     "on_rate",
+     [
+      102.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "asystole",
+         "critical",
+         7.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     [
+      {
+       "t": 102.5,
+       "kind": "asystole",
+       "severity": "critical",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 7.0,
+        "notify": "emergent",
+        "delay_s": 0.0,
+        "replaces": {
+         "t": 100.0,
+         "kind": "pause"
+        },
+        "save_ecg": {
+         "start": 72.5,
+         "end": 132.5
+        },
+        "caregiver": "now",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "R7b",
+   "what": "pause check on: a pause sent, six pauses waiting, then an asystole at once",
+   "config": {
+    "shock_threshold": 0.56,
+    "shock_rule": [
+     4,
+     6
+    ],
+    "shock_episode_end": 12,
+    "af_threshold": 0.6,
+    "af_rule": [
+     4,
+     6
+    ],
+    "af_episode_end": 40,
+    "af_realert_s": 86400.0,
+    "lead_off_rule": [
+     4,
+     6
+    ],
+    "poor_signal_rule": [
+     9,
+     12
+    ],
+    "gate_shockable_on_quality": false,
+    "ventricular_hold": [
+     "fast_narrow"
+    ],
+    "rate_episode_end": 6,
+    "vfvt_naming": false,
+    "own_beat_check": false,
+    "own_beat_keep_median": false,
+    "vfvt_zone": [
+     0.1,
+     0.9
+    ],
+    "beat_check": true,
+    "beat_check_tachy": true,
+    "beat_check_pause": true,
+    "beat_check_max_wait": 20.0,
+    "rate_vote": null
+   },
+   "calls": [
+    [
+     "on_beat_check",
+     [
+      {
+       "t": 0.0,
+       "beats": [],
+       "spans": [],
+       "final": -1
+      }
+     ],
+     {},
+     []
+    ],
+    [
+     "on_rate",
+     [
+      100.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_beat_check",
+     [
+      {
+       "t": 101.0,
+       "beats": [],
+       "spans": [],
+       "final": 25000
+      }
+     ],
+     {},
+     [
+      {
+       "t": 100.0,
+       "kind": "pause",
+       "severity": "warning",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 4.0,
+        "notify": "urgent",
+        "delay_s": 1.0,
+        "caregiver": "ask_patient_first",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ],
+    [
+     "on_rate",
+     [
+      102.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      105.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      107.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      110.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      112.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      115.0,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "pause",
+         "warning",
+         4.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     []
+    ],
+    [
+     "on_rate",
+     [
+      117.5,
+      {
+       "bpm": null,
+       "findings": [
+        [
+         "asystole",
+         "critical",
+         7.0,
+         ""
+        ]
+       ],
+       "withheld": []
+      }
+     ],
+     {
+      "lead_off": false
+     },
+     [
+      {
+       "t": 117.5,
+       "kind": "asystole",
+       "severity": "critical",
+       "source": "rate",
+       "detail": "",
+       "evidence": {
+        "value": 7.0,
+        "notify": "emergent",
+        "delay_s": 0.0,
+        "save_ecg": {
+         "start": 87.5,
+         "end": 147.5
+        },
+        "caregiver": "now",
+        "advice": "symptoms"
+       }
+      }
+     ]
+    ]
+   ]
+  }
+ ]
+}

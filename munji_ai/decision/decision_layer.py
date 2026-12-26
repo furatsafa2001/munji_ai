@@ -116,7 +116,13 @@ Rate rules (rate engine)
     the caregivers at once; no automated call). The app runs the route. An
     escalation within an episode (pause to asystole, sustained to profound
     bradycardia) is a new alert with its own route, so the caregivers are
-    alerted the moment it becomes an emergency. Device
+    alerted the moment it becomes an emergency. If the episode already sent
+    an alert, the escalation names it (evidence "replaces": {"t", "kind"};
+    task 9, the team's decision of 26 December 2026; docs/alerts.md): one
+    event, the earlier alert closed as escalated. An alert held back was not
+    sent and is never named; a new episode starts with nothing sent. An
+    asystole sent at once (_asystole_now, the pause check on) names the
+    pause only when the episode is sure to be still open. Device
     notices name their own audience instead ("audience"): poor_signal and
     small_signal the patient, small_signal_persistent the caregiver, and
     check_patch both (CHECK_PATCH_AUDIENCE: the same ordinary app
@@ -592,6 +598,7 @@ class DecisionLayer:
         self._poor = _Episode(c.poor_signal_rule, c.shock_episode_end)
         self._rate: dict = {}
         self._rate_level: dict = {}
+        self._rate_sent: dict = {}            # family -> (t, kind) of the last alert its open episode sent
         self.gap_search_withheld: list = []   # (t, gap_search.Withheld) of windows that counted; never sent
         self.rate_report_windows: dict = {}
         self.no_data_windows = 0
@@ -902,6 +909,7 @@ class DecisionLayer:
             started = ep.step(alerting)
             if not ep.active:
                 self._rate_level.pop(family, None)
+                self._rate_sent.pop(family, None)     # a new episode starts with nothing sent
                 continue
             level = self._rate_level.get(family)
             escalated = (alerting and level is not None
@@ -919,6 +927,10 @@ class DecisionLayer:
                 ev["delay_s"] = delay
             if vote is not None:
                 ev["vote"] = vote
+            prev = self._rate_sent.get(family)
+            if escalated and prev is not None:
+                ev["replaces"] = {"t": prev[0], "kind": prev[1]}
+            self._rate_sent[family] = (float(t), f.kind)
             out.append(Alert(t, f.kind, severity, "rate", f.detail, ev))
         return out
 
@@ -1001,8 +1013,28 @@ class DecisionLayer:
             return []
         f = next(f for f in late if f.kind == "asystole")
         self._asys_told_t = float(t)
-        return [Alert(t, f.kind, NOTIFY_SEVERITY[f.notify], "rate", f.detail,
-                      {"value": float(f.value), "notify": f.notify, "delay_s": 0.0})]
+        ev = {"value": float(f.value), "notify": f.notify, "delay_s": 0.0}
+        prev = self._absence_sent_open()
+        if prev is not None:
+            ev["replaces"] = {"t": prev[0], "kind": prev[1]}
+        # An asystole is the top of its family: nothing escalates past it, so it is not kept in _rate_sent.
+        return [Alert(t, f.kind, NOTIFY_SEVERITY[f.notify], "rate", f.detail, ev)]
+
+    def _absence_sent_open(self):
+        """(t, kind) of the alert the absence episode sent, if that episode is sure to be still open; else None.
+        Sure: run on from the decided windows over the waiting ones with each waiting pause counted as no finding
+        (as _asystole_told), the case in which the episode is likeliest to end, it stays open. When it is not
+        sure, the asystole names nothing: the phone keeps both alerts (task 9: only the decision layer says that
+        two alerts are one event, and only when it knows)."""
+        prev = self._rate_sent.get("absence")
+        sim = copy.deepcopy(self._rate_episode("absence"))
+        if prev is None or not sim.active:
+            return None
+        for w in self._waiting:
+            sim.step(w.asystole)
+            if not sim.active:
+                return None
+        return prev
 
     def _asystole_told(self) -> bool:
         """The absence episode is open, with asystole told, whatever the check

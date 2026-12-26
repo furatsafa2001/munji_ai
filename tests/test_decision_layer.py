@@ -857,8 +857,130 @@ def main() -> int:
     out = tfeed(dl, tstream([("unlike", 130, 100)], t0=20.0))
     check("... nor a WCT alert from the comparator", kinds(out) == ["WCT"], str(kinds(out)))
 
+    replaces_tests()
+
     print("\n" + ("ALL CHECKS PASSED" if ok else "FAILURES ABOVE"))
     return 0 if ok else 1
+
+
+def replaces_tests():
+    """One event when an alert escalates (task 9, the team's decision of 26 December 2026; docs/alerts.md).
+
+    When a rate family's open episode escalates and this episode already sent an alert, the new alert's evidence
+    carries "replaces": {"t": the earlier alert's t, "kind": its kind}. An alert held back was not sent and is never
+    named; a new episode starts with nothing sent. In _asystole_now (the pause check on), only when the absence
+    episode is sure to be still open (the waiting pauses counted as no finding, as _asystole_told does).
+
+    Expected, written 26 December 2026 before the first run:
+      R1. pause at 120.0, asystole at 122.5, pause at 125.0 (leads on), one absence episode: alerts pause at 120.0
+          and asystole at 122.5; the asystole has replaces {t: 120.0, kind: "pause"}; the pause has none.
+      R2. sustained, sustained, profound, profound, sustained bradycardia at 0 to 10 s, one brady episode: alerts
+          sustained_bradycardia at 0.0 and profound_bradycardia at 5.0, the second with replaces
+          {t: 0.0, kind: "sustained_bradycardia"}, the first with none.
+      R3. asystole, pause, asystole at 0 to 5 s: one alert, asystole at 0.0, with no replaces.
+      R4. pause at 0.0, six windows with no finding (the episode ends), asystole at 17.5: alerts pause at 0.0 and
+          asystole at 17.5, neither with replaces.
+      R5. VF/VT confirmed at 7.5; a pause at 10.0 held back (VF/VT open), an asystole at 12.5: alerts VF/VT at 7.5
+          and asystole at 12.5; the asystole has no replaces.
+      R6. the app golden's synthetic/asystole: v2, its decision layer calls (exports/decision_golden_v2.json)
+          replayed on a new layer; v1, app_reference.run on its packets' samples with the PyTorch models (as
+          export/app_golden.py makes it). Both: a pause at 125.0 with no replaces, then an asystole at 127.5 with
+          replaces {t: 125.0, kind: "pause"}.
+      R7. the pause check on (beat_check_pause), so the asystole goes out from _asystole_now:
+          a. a pause at 100.0 waits, is released uncovered at 101.0 and sent; an asystole at 102.5 is sent at once
+             with replaces {t: 100.0, kind: "pause"}.
+          b. the same pause sent, then six pause windows (102.5 to 115.0) still waiting, then an asystole at
+             117.5: counted as no finding the six would end the episode, so it is not sure to be open: the
+             asystole is sent at once with no replaces.
+      R8. exports/decision_replaces_golden.json: its calls replayed on a new layer (its config) give back every
+          alert of every call, evidence included, exactly.
+    R7a and R7b were added to that file, each case with its own config (26 December 2026, after the first run).
+    Expected, written before that run: R1 to R7 as above; R8 with 7 cases (R1 to R5, R7a, R7b), every alert back,
+    and R7a and R7b with beat_check_pause true in their config.
+    """
+    import json
+
+    from munji_ai.export import decision_replaces_golden as RG
+
+    print("\nOne event when an alert escalates (task 9): replaces\n")
+
+    def rep(a):
+        return a.evidence.get("replaces")
+
+    def show(alerts):
+        return str([(a.t, a.kind, rep(a)) for a in alerts])
+
+    def run(name, cfg=None):
+        dl = DecisionLayer(cfg)
+        out = []
+        for method, args, kw in RG.cases()[name]["calls"]:
+            out += getattr(dl, method)(*args, **kw) or []
+        return out
+
+    out = run("R1")
+    check("R1. pause then asystole: the asystole replaces the pause; the pause replaces nothing",
+          [(a.t, a.kind, rep(a)) for a in out]
+          == [(120.0, "pause", None), (122.5, "asystole", {"t": 120.0, "kind": "pause"})], show(out))
+    out = run("R2")
+    check("R2. sustained then profound bradycardia: the profound replaces the sustained",
+          [(a.t, a.kind, rep(a)) for a in out]
+          == [(0.0, "sustained_bradycardia", None),
+              (5.0, "profound_bradycardia", {"t": 0.0, "kind": "sustained_bradycardia"})], show(out))
+    out = run("R3")
+    check("R3. an asystole with no earlier alert in its episode: no replaces",
+          [(a.t, a.kind, rep(a)) for a in out] == [(0.0, "asystole", None)], show(out))
+    out = run("R4")
+    check("R4. a pause, the episode ends, then an asystole: no replaces",
+          [(a.t, a.kind, rep(a)) for a in out] == [(0.0, "pause", None), (17.5, "asystole", None)], show(out))
+    out = run("R5")
+    check("R5. a pause held back while VF/VT is open, then an asystole: no replaces",
+          [(a.t, a.kind, rep(a)) for a in out] == [(7.5, "VF/VT", None), (12.5, "asystole", None)], show(out))
+
+    from munji_ai.export import app_golden_v2 as V
+
+    dl_v2 = json.loads(Path("exports/decision_golden_v2.json").read_text())
+    calls = next(c["calls"] for c in dl_v2["cases"] if c["name"] == "synthetic/asystole")
+    dl = DecisionLayer()
+    out = []
+    for name, args, kw, _ in calls:
+        a, k = V._de(name, args, kw)
+        out += getattr(dl, name)(*a, **k) or []
+    absence = [(a.t, a.kind, rep(a)) for a in out if a.kind in ("pause", "asystole")]
+    check("R6 v2. synthetic/asystole's calls replayed: the asystole at 127.5 replaces the pause at 125.0",
+          absence == [(125.0, "pause", None), (127.5, "asystole", {"t": 125.0, "kind": "pause"})], str(absence))
+
+    from munji_ai.export import app_golden as G
+    from munji_ai.inference import app_reference as AR
+
+    case = next(c for c in G.synthetic_cases() if c["name"] == "synthetic/asystole")
+    pk = G.packets(case)
+    ref = AR.run(pk["mv"], AR.load_models("torch"), lead_off=pk["lead"], chunk=G.CHUNK)
+    absence = [(a.t, a.kind, rep(a)) for a in ref.alerts if a.kind in ("pause", "asystole")]
+    v1 = json.loads(Path("exports/app_reference_golden.json").read_text())
+    want = [r[:2] for r in next(c for c in v1["cases"] if c["name"] == "synthetic/asystole")["expected"]["alerts"]]
+    check("R6 v1. synthetic/asystole through the reference: the asystole at 127.5 replaces the pause at 125.0",
+          absence == [(125.0, "pause", None), (127.5, "asystole", {"t": 125.0, "kind": "pause"})], str(absence))
+    check("... and its alerts (t, kind) are the v1 file's", [[a.t, a.kind] for a in ref.alerts] == want,
+          f"{[[a.t, a.kind] for a in ref.alerts]} / {want}")
+
+    on = DecisionConfig(beat_check_pause=True)
+    out = run("R7a", on)
+    check("R7a. pause check on: pause sent after its check, then the asystole at once replaces it",
+          [(a.t, a.kind, rep(a)) for a in out]
+          == [(100.0, "pause", None), (102.5, "asystole", {"t": 100.0, "kind": "pause"})]
+          and out[-1].evidence.get("delay_s") == 0.0, show(out))
+    out = run("R7b", on)
+    check("R7b. pause check on, six pauses still waiting: the episode is not sure to be open, no replaces",
+          [(a.t, a.kind, rep(a)) for a in out] == [(100.0, "pause", None), (117.5, "asystole", None)], show(out))
+
+    golden = json.loads(Path(RG.OUT).read_text())
+    bad = RG.replay_bad(golden)
+    names = [c["name"] for c in golden["cases"]]
+    pause_on = {c["name"]: c["config"]["beat_check_pause"] for c in golden["cases"]}
+    check("R8. exports/decision_replaces_golden.json replayed: every alert, evidence included, exactly",
+          bad == [] and names == ["R1", "R2", "R3", "R4", "R5", "R7a", "R7b"], f"{names}; {bad[:3]}")
+    check("... R7a and R7b with the pause check on in their config, R1 to R5 without",
+          pause_on == {**{n: False for n in names[:5]}, "R7a": True, "R7b": True}, str(pause_on))
 
 
 if __name__ == "__main__":

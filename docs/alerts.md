@@ -164,6 +164,39 @@ the automated analysis first. MUNJI has no technician, so:
 - A wide-baseline SVT alert is sent as WCT even after a tachycardia warning
   (it escalates).
 
+## One event when an alert escalates (task 9)
+
+The team's decision, 26 December 2026.
+
+- Two rate families can escalate inside one episode:
+  - absence: `pause` (no beat for more than 3 s, asks the patient first),
+    then `asystole` (more than 6 s, the caregivers at once);
+  - brady: `sustained_bradycardia` (below 40 held 30 s, asks the patient
+    first), then `profound_bradycardia` (30 or less held 30 s, the
+    caregivers at once).
+- They are one event. The more serious alert goes out at once, with its own
+  route, as before. If the episode already sent an alert, the new alert's
+  evidence names it: `replaces`: `{"t": <the earlier alert's t>, "kind":
+  <its kind>}`. The app closes the earlier alert as escalated: it stays in
+  the record, it is not deleted.
+- Only a sent alert is named. An alert held back (for example a pause while
+  a VF/VT or WCT alert is open) was not sent, so nothing replaces it.
+- A new episode (the old one ended) starts with nothing sent.
+- With the pause check on (`BEAT_CHECK_PAUSE`, off), an asystole is sent as
+  soon as its window comes, while later pause windows may still wait for the
+  check. It names the pause only when the episode is sure to be still open
+  (counting each waiting pause as no finding). When that is not sure it
+  names nothing, and both alerts stay open.
+- Only the decision layer knows that two alerts are one episode, so it says
+  so. The phone does not guess.
+- Patient monitors do the same: arrhythmia alarms are grouped in chains,
+  only the highest alarm of a chain is announced, and a higher alarm
+  supersedes the one before. Source: Philips IntelliVue MP40/MP50
+  Instructions for Use, section "Arrhythmia Alarm Chaining".
+- Nothing else changes: the same alerts, at the same times, with the same
+  routes. `exports/decision_replaces_golden.json` holds the cases for the
+  port (`munji_ai/export/decision_replaces_golden.py`).
+
 ## What the app sends in
 
 From `munji_ai/inference/app_reference.py`, the order the Dart port follows
