@@ -185,7 +185,7 @@ Database), and BeatSegmenter mask width.
 | Run `eval_rules_holter` on all NSRDB and on Icentia; `eval_rules_challenge2015` | AI track |
 | App: pass `lead_off` and `complete`, never fill gaps, read `STATUS_CHAR` | app |
 | Lead-off rule on the final PCB | hardware |
-| Chip high-pass at 0.5 Hz vs the documented 0.05 Hz diagnostic path | hardware |
+| Chip high-pass: decided 26 December 2026 (DHPF off, analog 0.01 Hz or lower, `docs/patch_filter.md`); to be measured on the new board | hardware |
 
 ## Run
 

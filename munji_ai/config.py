@@ -26,14 +26,15 @@ DEVICE_FS = 250
 # Two independent paths, deliberately.
 #
 # DIAGNOSTIC (0.05 Hz high-pass, per AHA/AAMI diagnostic-bandwidth
-# convention) applies to the public databases only. The patch cannot give
-# it: the MAX30003 applies its own 0.5 Hz high-pass and 40 Hz low-pass on
-# chip (CNFG_ECG DHPF=1, DLPF=01), so every signal from the device,
-# saved recordings included, is already in the monitoring band. ST
-# analysis is out of scope (single lead).
+# convention) applies to the public databases only. The MAX30003 filters
+# on chip. Today's device (ProtoCentral board) has its 0.5 Hz digital
+# high-pass on (CNFG_ECG DHPF=1, DLPF=01, 0x405000), so its signal is
+# already in the monitoring band. The new board has it off (0x401000) and
+# an analog high-pass at 0.01 Hz or lower (docs/patch_filter.md, decided
+# 26 December 2026). ST analysis is out of scope (single lead).
 #
-# MODEL is the standard monitoring band, the same band the chip applies.
-# Model inputs use this path.
+# MODEL is the standard monitoring band, the band today's chip applies; on
+# the new board only the app's filter gives it. Model inputs use this path.
 DIAGNOSTIC_BAND = (0.05, 40.0)
 MODEL_BAND = (0.5, 40.0)
 

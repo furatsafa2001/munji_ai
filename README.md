@@ -34,10 +34,13 @@ contains `requirements.txt`), as `python -m munji_ai.<module>`.
 ## Signal
 
 The patch samples at 250 Hz, the same rate used for training, so no
-resampling is needed at inference. The MAX30003 on the patch applies a
-0.5 Hz high-pass and a 40 Hz low-pass filter on chip, so the device signal,
-including saved recordings, is in the monitoring band (0.5 to 40 Hz). The
-rate engine takes input in millivolts, never normalised.
+resampling is needed at inference. The MAX30003 on the patch filters on
+chip. Today's device (a ProtoCentral board) has its 0.5 Hz digital high-pass
+on; the new board has it off and an analog high-pass at 0.01 Hz or lower
+(`docs/patch_filter.md`, decided 26 December 2026). Both keep the chip's
+40 Hz digital low-pass. The app then runs the models' own 0.5 to 40 Hz band
+(`munji_ai/inference/pipeline.py`). The rate engine takes input in
+millivolts, never normalised.
 
 ## Pipeline
 

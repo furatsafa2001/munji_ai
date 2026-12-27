@@ -5,8 +5,8 @@
 | **Model** | `munji_ai/models/beat_segmenter.py` |
 | **Task** | Find every heartbeat in 20-second windows of single-lead ECG and label it normal (N), premature atrial (PAC) or premature ventricular (PVC) |
 | **Version** | v3 · adopted 25 November 2026 (checkpoint epoch 10) |
-| **Repository** | `github.com/furatsafa2001/munji_ai` |
-| **Author** | Furat, AI team |
+| **Repository** | MUNJI AI team |
+| **Author** | MUNJI AI team |
 | **Organisation** | مؤسسة عبدالرحمن المعشي لهندسة البرمجيات (Abdulrahman Al-Maashi Software Engineering Est.) |
 
 ---
@@ -314,7 +314,7 @@ Two changes after the model were measured on this and not adopted:
 - **Wide intervals:** PVC sensitivity 0.68 to 0.94 (76 validation patients).
 - **Epoch chosen on validation** gives a small edge; the end-to-end test decides.
 - **No recording from the MUNJI patch yet;** CM5 is not exactly any lead in the training data.
-- **The chip's own filters are not settled.** The MAX30003 has a digital high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a capacitor: about 0.35 Hz with the reference design's 1 µF; the patch's own value is not yet known. Its effect on the beat model is not measured; at that setting RhythmNet's alerts changed (`experiments/filter_window_eval.py`). The recommendation is 0.05 Hz or lower (AHA/ACC/HRS, Kligfield et al. 2007); this is with the hardware engineer.
+- **The chip's own filters: decided, to be measured on the new board.** The MAX30003 has a digital high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a capacitor: about 0.35 Hz with the reference design's 1 µF, at which RhythmNet's alerts changed (`experiments/filter_window_eval.py`). Decided 26 December 2026: the digital one off and the analog one at 0.01 Hz or lower. At 0.01 Hz the beat model's beats differ in 130 of 88,059 windows, a known limit, with EC57's counts kept (`docs/patch_filter.md`).
 - **Icentia11k is CC BY-NC-SA 4.0 (non-commercial).** The client must confirm its use or obtain a licence before commercial release.
 - **Not a clinical judgement.** Beat labels feed a doctor's report and a second check before rate alerts; a physician reads them.
 

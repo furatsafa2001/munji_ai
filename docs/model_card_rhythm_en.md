@@ -5,8 +5,8 @@
 | **Model** | `munji_ai/models/rhythm_net.py` |
 | **Task** | Classify 30-second windows of single-lead ambulatory ECG as normal sinus rhythm, atrial fibrillation, or other rhythm |
 | **Version** | 1.0 · December 2026 (checkpoint epoch 24) |
-| **Repository** | `github.com/furatsafa2001/munji_ai` |
-| **Author** | Safa Khan, AI team |
+| **Repository** | MUNJI AI team |
+| **Author** | MUNJI AI team |
 | **Organisation** | مؤسسة عبدالرحمن المعشي لهندسة البرمجيات (Abdulrahman Al-Maashi Software Engineering Est.) |
 
 ---
@@ -443,15 +443,16 @@ to be said.
 **SVT is not here.** The decision layer's fast-narrow tracker handles it, by
 design and by measurement (§0).
 
-**The patch chip's own filters are not settled.** The MAX30003 has a digital
+**The patch chip's own filters: decided, to be measured on the new board.** The MAX30003 has a digital
 high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a
 capacitor. With the digital one off and the analog one at about 0.35 Hz (1 µF,
 the reference design's value; the patch's own is not yet known), RhythmNet's
 alerts changed: 178 of 187 AF episodes of 6 minutes or more, and 34 false AF
 alerts on NSRDB against 2 (`experiments/filter_window_eval.py`, reported, not
-judged). We recommend an analog high-pass of 0.05 Hz or lower, the
-low-frequency limit of the AHA/ACC/HRS recommendations (Kligfield et al. 2007),
-about 10 µF by the datasheet's formula. This is with the hardware engineer.
+judged). Decided 26 December 2026: the digital high-pass off and the analog
+one at 0.01 Hz or lower; at 0.01 Hz RhythmNet caught 180 of 187 such episodes
+and gave 2 false AF alerts on NSRDB, as the training filter
+(`docs/patch_filter.md`).
 
 **Training AF prevalence is unrealistic.** AF is 32% of training windows and
 near zero in a home monitor. At field prevalence the same specificity produces

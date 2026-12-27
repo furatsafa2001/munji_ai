@@ -145,6 +145,14 @@ the automated analysis first. MUNJI has no technician, so:
    bigeminy rests on 7), the PAC count may be higher than the real one (1.5
    times the expert's), trigeminy 72%; the PVC burden tier matched the
    expert's in 126 of 127 records.
+6. **Known limits, of the report itself** (27 December 2026; for a later
+   change in the decision layer, no code change now):
+   - No example strip is requested for a sustained VT run (consecutive PVCs
+     for 30 s or more, `report()["long_vt_runs"]`): the report lists the runs
+     (start, end, beats, rate) and the doctor has no strip of one.
+   - An NSVT example strip is 10 s from 2 s before the run's first beat
+     (`config.EXAMPLE_STRIP_SEC`, `EXAMPLE_STRIP_LEAD_SEC`), so it holds about
+     the run's first 8 s: an NSVT run longer than that (up to 30 s) is cut.
 
 ## One event, one alert
 

@@ -897,6 +897,15 @@ def replaces_tests():
     R7a and R7b were added to that file, each case with its own config (26 December 2026, after the first run).
     Expected, written before that run: R1 to R7 as above; R8 with 7 cases (R1 to R5, R7a, R7b), every alert back,
     and R7a and R7b with beat_check_pause true in their config.
+    R9, added 27 December 2026 (the app's probe P1, decision_replaces_test.dart), not in the golden file, whose
+    cases stay R1 to R5, R7a and R7b. A pause at 0.0; six windows with no finding, so the absence episode ends at
+    15.0; VF/VT confirmed at 25.0; a pause at 27.5 held back (VF/VT open), which opens a new absence episode and sets
+    its level; an asystole at 30.0, an escalation in that new episode. Expected, written before its first run:
+    alerts pause at 0.0, VF/VT at 25.0 and asystole at 30.0, none with replaces: the pause at 0.0 belongs to an
+    episode that ended, and the pause at 27.5 was not sent. Without the clearing of _rate_sent when an episode ends
+    (decision_layer.py, "a new episode starts with nothing sent") the asystole would name the pause at 0.0.
+    Result (27 December 2026): as expected, R9 passed. With that clearing turned off in memory (a scratch script; the
+    file was not changed), the asystole at 30.0 had replaces {t: 0.0, kind: "pause"} and R9's check failed.
     """
     import json
 
@@ -981,6 +990,30 @@ def replaces_tests():
           bad == [] and names == ["R1", "R2", "R3", "R4", "R5", "R7a", "R7b"], f"{names}; {bad[:3]}")
     check("... R7a and R7b with the pause check on in their config, R1 to R5 without",
           pause_on == {**{n: False for n in names[:5]}, "R7a": True, "R7b": True}, str(pause_on))
+
+    out = r9_alerts(DecisionLayer())
+    check("R9. pause, the episode ends, VF/VT, a pause held back, then an asystole: no replaces",
+          [(a.t, a.kind, rep(a)) for a in out]
+          == [(0.0, "pause", None), (25.0, "VF/VT", None), (30.0, "asystole", None)], show(out))
+
+
+def r9_alerts(dl) -> list:
+    """R9's calls (replaces_tests) on dl; every alert they give."""
+    from munji_ai.rules.rate_engine import Finding, RateReport
+
+    def rate(*findings):
+        return RateReport(bpm=float("nan"), findings=list(findings))
+
+    pause = rate(Finding("pause", "warning", 4.0))
+    asy = rate(Finding("asystole", "critical", 7.0))
+    on = {"lead_off": False}
+    out = list(dl.on_rate(0.0, pause, **on) or [])
+    for i in range(1, 7):                                      # 2.5 to 15.0: no finding, the episode ends
+        out += dl.on_rate(i * 2.5, rate(), **on) or []
+    for t, r in ((17.5, rate()), (20.0, rate()), (22.5, rate()), (25.0, rate()), (27.5, pause), (30.0, asy)):
+        out += dl.on_shockable(t, 0.9, rate()) or []           # VF/VT confirmed at 25.0, as in R5
+        out += dl.on_rate(t, r, **on) or []
+    return out
 
 
 if __name__ == "__main__":

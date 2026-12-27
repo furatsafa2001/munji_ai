@@ -5,8 +5,8 @@
 | **Model** | `munji_ai/models/quality_gate.py` |
 | **Task** | Decide whether a 5-second window of single-lead ECG holds readable QRS structure (usable) or not (unusable) |
 | **Version** | 1.0 · December 2026 (checkpoint epoch 21) |
-| **Repository** | `github.com/furatsafa2001/munji_ai` |
-| **Author** | Furat, AI team |
+| **Repository** | MUNJI AI team |
+| **Author** | MUNJI AI team |
 | **Organisation** | مؤسسة عبدالرحمن المعشي لهندسة البرمجيات (Abdulrahman Al-Maashi Software Engineering Est.) |
 
 ---
@@ -252,7 +252,7 @@ From the raw signal: `exports/beat_path_raw_golden.json` (`munji_ai/export/raw_g
 
 - **It sees shape, not size.** Normalisation removes absolute amplitude, so noise many times larger than any heartbeat can pass if its shape looks like ECG. Seen on Icentia11k (p00327): false WCT alerts before the comparator's size check. Size is checked by rules: the EC13 floor (0.15 mV), the small-signal notice (QRS under 0.5 mV), the comparator's size check. There is no single size check before every model yet.
 - **Trained on synthetic noise.** The labels come from NSTDB noise added to public recordings. Real patch noise (hydrogel drying over days of wear, a patch half off, movement of an elderly patient) is not in the training data, and no recording from the MUNJI patch exists yet.
-- **The chip's own filters are not settled.** The MAX30003 has a digital high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a capacitor: about 0.35 Hz with the reference design's 1 µF; the patch's own value is not yet known. Its effect on the gate is not measured; at that setting RhythmNet's alerts changed (`experiments/filter_window_eval.py`). The recommendation is 0.05 Hz or lower (AHA/ACC/HRS, Kligfield et al. 2007); this is with the hardware engineer.
+- **The chip's own filters: decided, to be measured on the new board.** The MAX30003 has a digital high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a capacitor: about 0.35 Hz with the reference design's 1 µF, at which RhythmNet's alerts changed (`experiments/filter_window_eval.py`). Decided 26 December 2026: the digital one off and the analog one at 0.01 Hz or lower. At 0.01 Hz no gate window passes one way only (`docs/patch_filter.md`).
 - **"Clean" means clean by the carrier's own standard.** The 30% of windows kept clean are labelled usable whatever artifact the original recording already had.
 - **Narrowband noise.** The SNR label fits broadband noise; for tremor it does not say whether the QRS is hidden (§7.4).
 - **Beats lost in noise get through.** The gate passes most beat windows where the beat model misses beats (it refuses 6 of 103 windows with 3 or more missed beats, §7.4), so those misses reach the rules.

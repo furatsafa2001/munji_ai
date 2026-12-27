@@ -48,10 +48,10 @@ Pass (fixed before running), every judged window of every record:
     models decide, and step 5 may follow. Fails: the windows are named, looked at, and the team decides. Nothing in
     the app changes here.
 B1 was first written (in the plan approved on 15 December 2026) as the golden file's own rule, the same beats to the
-sample. Changed the same day, before any run, by Safa's decision: on the test's built ECG through a stand-in beat
-model with smooth probabilities, 10 of the 11 windows passed both ways moved a beat by one sample (4 ms) where two
-classes nearly tie. That bar rested on the near-tie exemption, which covers a whole 20 s window and so would also
-excuse a real change of class anywhere in it. Paired as EC57 pairs beats, such a move is the same beat, the
+sample. Changed the same day, before any run, by the project owner's decision: on the test's built ECG through a
+stand-in beat model with smooth probabilities, 10 of the 11 windows passed both ways moved a beat by one sample (4 ms)
+where two classes nearly tie. That bar rested on the near-tie exemption, which covers a whole 20 s window and so would
+also excuse a real change of class anywhere in it. Paired as EC57 pairs beats, such a move is the same beat, the
 exemption is left for real differences, and how far the pairs move is reported in ms.
 Reported, not judged: how far the paired beats move (ms; a beat counts in each window that holds it); the signals'
 distance (RMS and largest, uV) and P(usable)'s (mean and largest) in judged spans; the windows exempted and how their
@@ -97,7 +97,7 @@ in every source (Fantasia's PAC fp 422 -> 418). Why (gate_beat_filter_why.py, th
 60 Hz notch leaves, and the gate reads it as noise; the beats that differ sit at the beat model's narrowest kept
 region (15 samples, config.BEAT_MIN_REGION_MS): the model sees the beat with both filters, and a few uV make its
 region 15 samples one way and 14 the other. The team decides.
-Decision (15 December 2026, Safa): the app's filter is kept for the gate and the beat model. The device is for Saudi
+Decision (15 December 2026, the project owner): the app's filter is kept for the gate and the beat model. The device is for Saudi
 Arabia (60 Hz mains) for now, so no 50 Hz notch is added. Known limits: on 50 Hz mains the gate may turn down windows
 with strong hum (a 50 Hz notch would then be needed, and every model checked on it again); a beat whose region is at
 the 15-sample floor may come and go with a change of a few uV (0.14% of the windows here, with the same EC57 counts).
@@ -358,14 +358,15 @@ def models(gate_ckpt: Path, beat_ckpt: Path):
     return _MODELS[key]
 
 
-def record_job(args: tuple) -> tuple:
-    """One record: (key, result or None, note)."""
+def record_job(args: tuple, filters=None) -> tuple:
+    """One record: (key, result or None, note). filters: raw -> the two signals compared, by WAYS (default: filtered,
+    the training filter and the app's; chip_hp_eval.py gives its own two)."""
     ds_key, name, raw, gate_ckpt, beat_ckpt = args
     key = f"{ds_key}/{name}"
     try:
         x, lab_s, lab_c, fs_in = read_raw(ds_key, name, Path(raw))
         gate, beat = models(gate_ckpt, beat_ckpt)
-        sig = filtered(x)
+        sig = (filters or filtered)(x)
         runs = {w: path(sig[w], gate, beat) for w in WAYS}
         out = compare(len(x), runs["train"], runs["app"], lab_s, lab_c)
         out.update(hours=len(x) / FS / 3600.0, distance=distance(sig["train"], sig["app"]), fs_in=fs_in)
