@@ -5,8 +5,8 @@
 | **Model** | `munji_ai/models/shockable_net.py` |
 | **Task** | Detect shockable ventricular rhythm (ventricular fibrillation and rapid ventricular tachycardia) in 5-second windows of single-lead ambulatory ECG |
 | **Version** | 1.0 · December 2026 (checkpoint epoch 14) |
-| **Repository** | `github.com/furatsafa2001/munji_ai` |
-| **Author** | Safa Khan, AI team |
+| **Repository** | MUNJI AI team |
+| **Author** | MUNJI AI team |
 | **Organisation** | مؤسسة عبدالرحمن المعشي لهندسة البرمجيات (Abdulrahman Al-Maashi Software Engineering Est.) |
 
 ---
@@ -351,7 +351,7 @@ The app runs `exports/shockable_net.tflite`, exported from checkpoint epoch 14 o
 
 **Paced patients.** No false VF/VT alert in 24.5 min of paced rhythm (VFDB 602, judged by the fold model that held it out) and no positive window on 271 paced 10 s records (PTB-XL). The heart rate beside it is less reliable: right (EC13) on 85% of paced records against 97% of unpaced, mostly small paced beats missed after a large one. Pacing pulses with no heartbeat after them can be counted as beats, so an asystole in pacemaker failure can be missed (synthetic). Hospital monitors carry the same warnings; rejecting pacing pulses needs the hardware (`docs/pacemaker_test.md`, `docs/patient_qrs_size.md`).
 
-**The patch chip's own filters are not settled.** The MAX30003 filters on chip: a digital high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a capacitor. With the digital one off and the analog one at about 0.35 Hz (1 µF, the reference design's value; the patch's own is not yet known), ShockableNet's alerts held (83 of 83 sustained episodes, 0.072 false alarms per patient-day) but RhythmNet's did not (178 of 187 AF episodes of 6 minutes or more, and 34 false AF alerts on NSRDB against 2) (`experiments/filter_window_eval.py`, reported, not judged). We recommend an analog high-pass of 0.05 Hz or lower, the low-frequency limit of the AHA/ACC/HRS recommendations (Kligfield et al. 2007), about 10 µF by the datasheet's formula. This is with the hardware engineer.
+**The patch chip's own filters: decided, to be measured on the new board.** The MAX30003 filters on chip: a digital high-pass at 0.5 Hz, which can be turned off, and an analog high-pass set by a capacitor. With the digital one off and the analog one at about 0.35 Hz (1 µF, the reference design's value; the patch's own is not yet known), ShockableNet's alerts held (83 of 83 sustained episodes, 0.072 false alarms per patient-day) but RhythmNet's did not (178 of 187 AF episodes of 6 minutes or more, and 34 false AF alerts on NSRDB against 2) (`experiments/filter_window_eval.py`, reported, not judged). Decided 26 December 2026: the digital high-pass off and the analog one at 0.01 Hz or lower; at 0.01 Hz ShockableNet and RhythmNet passed their bars (`docs/patch_filter.md`).
 
 **Single lead.** The model sees one projection of the cardiac vector. It is not designed to detect ischaemia and does not attempt to.
 
