@@ -134,7 +134,54 @@ The training column gave back 14 December's numbers.
     before 4f8dddd (26 December), which changed the decision layer and its golden exporter only, neither of which Part
     B runs; the summary read them with that digest.
 The team's decision (26 December 2026): 0.01 Hz, with B2 as a known limit (docs/patch_filter.md).
-0.02 Hz: kept in checkpoints/chip_hp/hz0.02/, not summarized.
+
+F3: F2's kept results at 0.02 Hz, summarized (29 December 2026, no model run)
+-----------------------------------------------------------------------------
+Why. A smaller C31 settles faster: tau = 1 / (2 pi fc) (ours) is 3.2 s at 0.05 Hz, 8.0 s at 0.02 Hz and 15.9 s at
+0.01 Hz. At the datasheet's lowest R_HPF (320 kOhm), 0.02 Hz needs 1 / (2 pi x 320 kOhm x 0.02 Hz) = 24.9 uF effective,
+so about 47 uF nominal (ours). F2 kept every record at 0.02 Hz; this step only reads them, with the same bars A1 to A4
+and B1 to B3, unchanged.
+
+Expected (ours, written 29 December 2026, before reading any result). F2's expectation of 23 December stands: 0.02 Hz
+about 0.4 of F1's change. Refined with 0.01 Hz's result, where B2 scaled with the signal's change (635 x 0.52 / 2.58 =
+128 expected, 130 seen), the same scaling is used here (1.03 / 2.58 = 0.40):
+    A1  83 of 83                                                                                       pass
+    A2  0.144                                                                                          pass
+    A3  179 or 180 (bar: 180)                                                          pass or miss by one
+    A4  2 or 3 (bar: 2)                                                                pass or miss by one
+    B1  rate 0; beat windows 0 to about 36 (bar: 7)                                             either way
+    B2  about 250 (635 x 0.40 = 253; bar: 125)                                                        FAIL
+    B3  Fantasia PAC fp about 432 (418 + 36 x 0.40; bar: within 9)                             likely FAIL
+    Reported. RhythmNet's windows on the other side of the threshold: about 520 (144 + 937 x 0.40).
+    Verdict expected: FAIL, most likely B2, maybe B3. The A bars (the alerts) may pass.
+
+Result of F3 at 0.02 Hz (run 23 December 2026 by F2, every record: 199 recordings for ShockableNet, 88 for RhythmNet,
+138 for Part B; summarized on 29 December from the saved run, no model run): FAIL: A3, B1, B2 and B3. Nothing changes;
+the team decides. The training column gave back 14 December's numbers.
+    A1  83 of 83 sustained VF/VT episodes                                                              pass
+    A2  0.144 false VF/VT alarms per patient-day                                                       pass
+    A3  179 of 187 AF episodes of 6 minutes or more, the training filter 180 (ltafdb/15 loses one)     FAIL
+    A4  2 false AF alerts on nsrdb, the training filter 2                                              pass
+    B1  rate windows 0; 16 beat windows passed one way only (Icentia11k 15, all in p00081_s39; EDB 1,
+        e0817)                                                                                         FAIL
+    B2  272 of 88,052 beat windows differ (Icentia11k 90, EDB 104, Fantasia 78), against a bar of 125  FAIL
+    B3  Icentia11k QRS sensitivity 0.9994 -> 0.9995; PVC and PAC tp and fp within 9 beats (largest: EDB
+        PAC fp 6200 -> 6209; Fantasia PAC fp 418 -> 425)                                               FAIL
+    Reported. RhythmNet's windows on the other side of the threshold: 474 of 499,750 (w4: 144); ShockableNet's: 38 of
+    981,743 (w4: 11). Part B's signals in the worst record: 1.89 (Icentia11k), 6.75 (EDB) and 6.47 uV RMS (Fantasia).
+    Against the expected answer: A1 and A2 passed, as expected; A3 missed by one (179) and A4 passed (2), both within
+    the expected "pass or miss by one"; B1 16 beat windows, within the expected 0 to about 36, and over its bar of 7;
+    B2 272 against about 250, FAIL as expected; B3 failed, but on Icentia11k's QRS sensitivity (as in F1), not on
+    PAC fp: Fantasia's 418 -> 425, not about 432. RhythmNet 474, not about 520. The verdict FAIL, as expected, with
+    one alert bar (A3) failing too.
+    How it was summarized: chip_hp_eval.main with --chip-hz 0.02 --workers 1 on what the run kept, every path that
+    reads a signal or runs a model made to stop the run (none did); it wrote
+    checkpoints/chip_hp/hz0.02/chip_hp_eval.json. Part A's kept records carry the code as at 4da96f1 (the same through
+    c16674a): since then 5d2dfb0 (27 December) changed only comments in munji_ai/config.py, which Part A reads but
+    whose code did not change; the summary read them with that config.py. Part B's 138 carry the code digest of
+    munji_ai as at 4da96f1, with gate_beat_filter_eval.py as it is today except two words of its docstring; since
+    then 4f8dddd (26 December) changed the decision layer and its golden exporter, which Part B does not run, and
+    5d2dfb0 changed only comments in config.py and that docstring's wording; the summary read them with that digest.
 
 Each record is kept as it ends, with a signature of the code, checkpoints and settings, so a stopped run goes on from
 where it stopped and the whole command gives the verdict from what the parts kept (--fresh starts again). The whole
